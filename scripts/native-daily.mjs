@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { dropEmptyInbox, verifyInbox, verifyInboxReplay, verifyFirstCapture } from './native-inbox.mjs';
 import { verifyFlow } from './native-flow.mjs';
+import { verifyHandoff } from './native-handoff.mjs';
 
 export async function verifyDaily(h) {
   const { evaluate, clientSend, clickButton, typeAt, workspace, until, notice, root,
@@ -159,6 +160,7 @@ export async function verifyDaily(h) {
   // through every restore, recovery and optional restore-stress exercise.
   const beforeFlow = await verifyInbox(h, beforeInbox, timed);
   const full = await verifyFlow(h, beforeFlow, timed);
+  await verifyHandoff({ ...h, keyboard, input, shot }, full);
 
   // A distinct fresh disposable profile verifies setup-free ordinary planning and
   // failed protection independently of the already-completed daily snapshot.
