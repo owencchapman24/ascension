@@ -301,6 +301,8 @@ pub(crate) fn table_operation(action: &'static str, table: &str) {
         "objective_planning" => "objective_planning",
         "work_checkpoints" => "work_checkpoints",
         "checkpoint_commands" => "checkpoint_commands",
+        "captures" => "captures",
+        "capture_commands" => "capture_commands",
         _ => "other_table",
     };
     change(|attempt| {

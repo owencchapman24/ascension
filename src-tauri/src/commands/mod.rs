@@ -9,6 +9,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::daily::*;
+use crate::inbox::{CaptureResult, CreateCaptureInput, PromoteCaptureInput, UpdateCaptureInput};
 use crate::progress::*;
 use crate::service::{AcceptanceResult, ReviewResult};
 use crate::study::*;
@@ -128,6 +129,39 @@ pub(crate) async fn reorder_objectives(
 ) -> Result<Workspace, CommandError> {
     service_task(state.inner().clone(), move |service| {
         service.reorder_objectives(input)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn create_capture(
+    state: State<'_, AppState>,
+    input: CreateCaptureInput,
+) -> Result<CaptureResult, CommandError> {
+    service_task(state.inner().clone(), move |service| {
+        service.create_capture(input)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn update_capture(
+    state: State<'_, AppState>,
+    input: UpdateCaptureInput,
+) -> Result<CaptureResult, CommandError> {
+    service_task(state.inner().clone(), move |service| {
+        service.update_capture(input)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn promote_capture(
+    state: State<'_, AppState>,
+    input: PromoteCaptureInput,
+) -> Result<CaptureResult, CommandError> {
+    service_task(state.inner().clone(), move |service| {
+        service.promote_capture(input)
     })
     .await
 }

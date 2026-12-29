@@ -1,4 +1,6 @@
-# Ascension architecture boundaries — Stage 3a
+# Ascension architecture boundaries
+
+[Stage 4.6A](STAGE_4_6A.md) adds typed local capture commands and a searchable inbox. Rust owns replay, validation and transactional objective creation. The frontend filters the current workspace in memory. Capture never registers evidence or issues credits. Database v7 and interchange v6 retain earlier authority and recovery boundaries. See [ADR-0008](../decisions/ADR-0008-capture-and-promotion.md).
 
 Stage 4.5 authorization: [STAGE_4_5.md](STAGE_4_5.md) extends daily Work organization, factual checkpoint history, voluntary support, ordinary opportunities, and automatic local recovery. Additive database v6 and complete interchange v5 preserve all prior authorities. The existing selection remains the only focus identity. Checkpoints atomically save context but cannot issue rewards or become evidence. A background SQLite backup worker keeps recovery status separate from successful edits; native-only export and validated preview/confirmation retain filesystem and replacement authority in Rust. See [ADR-0007](../decisions/ADR-0007-daily-work-and-recovery.md). No AI, remote dependency, real study activation, or Stage 5 is authorized.
 

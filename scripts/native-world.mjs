@@ -6,6 +6,7 @@ import { readFile, writeFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { dropEmptyInbox } from './native-inbox.mjs';
 
 const contentVersion = 'river-reach-v1';
 const causeway = () => [
@@ -159,8 +160,8 @@ export async function verifyWorld(h) {
   await closeApplication();
   const database = new DatabaseSync(path.join(root, 'profile', 'ascension.sqlite3'));
   try {
-    assert.equal(database.prepare('PRAGMA user_version').get().user_version, 6);
     database.exec('PRAGMA foreign_keys=ON;BEGIN IMMEDIATE');
+    dropEmptyInbox(database);
     for (const table of ['checkpoint_commands','work_checkpoints','objective_planning']) database.exec(`DROP TABLE ${table}`);
     for (const table of ['world_commands', 'world_spending', 'world_chapter']) {
       assert.equal(database.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0);
@@ -365,7 +366,7 @@ export async function verifyWorld(h) {
   checks.push('Installed factual correction retains credit, investment and Chronicle; H1 shows 24 cumulative issued units with zero available BC; keyboard layout controls/dialog focus work; actual narrow native window has no horizontal overflow');
 
   const complete = await measured('complete_export', () => exportFile('world-complete.json'));
-  const unsafe = { ...complete, schema_version: 3 }; delete unsafe.world; delete unsafe.daily;
+  const unsafe = { ...complete, schema_version: 3 }; delete unsafe.world; delete unsafe.daily; delete unsafe.inbox;
   const unsafePath = path.join(root, 'world-unsafe-stage3c.json');
   await writeFile(unsafePath, JSON.stringify(unsafe));
   const beforeUnsafe = await workspace();
@@ -381,7 +382,7 @@ export async function verifyWorld(h) {
   assert.deepEqual((await world()).chapter.completion, ending);
   assert.deepEqual((await world()).bank, current.bank);
   assert.ok(await evaluate("document.querySelector('.saved-action')?.textContent.includes('Write the first example step.')"));
-  checks.push('Installed complete v4 world export/replacement/re-export/restart preserves exact world/authority/command history and bank; older v3 erasure rejects with Work and province intact');
+  checks.push('Installed complete world export/replacement/re-export/restart preserves exact world/authority/command history and bank; older v3 erasure rejects with Work and province intact');
 
   // Each route receives an independent real chapter ending in this disposable
   // profile. Restore a full coherent synthetic snapshot between alternatives;

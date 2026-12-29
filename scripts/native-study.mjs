@@ -5,6 +5,7 @@ import {readFile, writeFile, readdir} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
+import { dropEmptyInbox } from './native-inbox.mjs';
 
 const acknowledgements = ['e00_assessed','frozen_protocol','schedule_epoch','assignment_and_window','matched_support','as_assigned_analysis','voluntary_stop'];
 const utc = value => new Date(value).toISOString();
@@ -64,8 +65,8 @@ export async function verifyStudy(h) {
   const db=new DatabaseSync(database);
   const tables=['world_commands','world_spending','world_chapter','presentation_preferences','study_reflections','study_burdens','study_exposures','opportunity_outcomes','study_assignments','work_opportunities','study_protocol_events','study_manifests','schedule_epochs'];
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version,6);
     db.exec('PRAGMA foreign_keys=ON;BEGIN IMMEDIATE');
+    dropEmptyInbox(db);
     for(const table of ['checkpoint_commands','work_checkpoints','objective_planning']) db.exec(`DROP TABLE ${table}`);
     for(const table of tables) {
       const exists=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table);
@@ -209,7 +210,7 @@ export async function verifyStudy(h) {
   assert.equal(current.study.assignments.length,4);
   assert.equal(current.study.outcomes.find(e=>e.opportunity_id===interrupted).latency_seconds,null);
   const complete=await exportFile('study-complete.json');
-  const legacy={...complete,schema_version:2};delete legacy.study;delete legacy.world;delete legacy.daily;
+  const legacy={...complete,schema_version:2};delete legacy.study;delete legacy.world;delete legacy.daily;delete legacy.inbox;
   const legacyPath=path.join(root,'unsafe-stage3b.json');await writeFile(legacyPath,JSON.stringify(legacy));
   await clickButton('Import records');nativeDialog('Preview an Ascension export','Select',legacyPath);
   await until(()=>evaluate("Array.from(document.querySelectorAll('[role=alert]')).some(e=>/study history|opportunity/.test(e.textContent))"),'unsafe v2 import rejected');await ready();

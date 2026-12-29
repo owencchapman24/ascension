@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import * as api from "./platform/client";
 import type { CommandError, ImportPreview, Objective, Project, Workspace } from "./platform/client";
 import ProgressPanel from "./progress/ProgressPanel";
@@ -7,6 +7,8 @@ import WorldPanel from "./study/WorldPanel";
 import DailyWork from "./work/DailyWork";
 import BackupPanel from "./work/BackupPanel";
 import ObjectiveManager, { organizedObjectives } from "./work/ObjectiveManager";
+import Modal from "./Modal";
+import CaptureDialog, { RelatedCaptures } from "./work/CaptureDialog";
 import "./App.css";
 
 const RiverReach = lazy(() => import("./world/RiverReach"));
@@ -17,38 +19,6 @@ type Editor =
   | { kind: "work"; objective_id: string; description: string; stop_condition: string; note: string };
 type Guard = { action: () => void; description: string; onKeep?: () => void };
 type ValidationError = { message: string; field: string };
-
-function Modal({ title, children, onCancel }: { title: string; children: ReactNode; onCancel: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLElement>("button")?.focus();
-    return () => queueMicrotask(() => {
-      const nextDialog = document.querySelector<HTMLElement>("[role=dialog]");
-      const editorInput = Array.from(document.querySelectorAll<HTMLElement>(".editor-panel input, .editor-panel textarea, .progress-editor input, .progress-editor textarea, .progress-editor select, .checkpoint-editor textarea, .checkpoint-editor input, .study-editor[data-active-draft=true] input, .study-editor[data-active-draft=true] textarea, .study-editor[data-active-draft=true] select")).find((element) => !element.closest("[hidden], details:not([open])"));
-      if (nextDialog) {
-        nextDialog.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
-      } else if (editorInput && !editorInput.matches(":disabled")) {
-        editorInput.focus();
-      } else if (previous?.isConnected && !previous.matches(":disabled")) {
-        previous.focus();
-      } else {
-        (document.querySelector<HTMLElement>(".editor-panel input, .editor-panel textarea, .progress-editor input, .progress-editor textarea, .progress-editor select")
-          ?? document.getElementById("work-heading"))?.focus();
-      }
-    });
-  }, []);
-  return <div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true" aria-label={title} ref={ref} onKeyDown={(event) => {
-    if (event.key === "Escape") { event.preventDefault(); onCancel(); }
-    if (event.key === "Tab") {
-      const controls = Array.from(ref.current?.querySelectorAll<HTMLElement>("button:not(:disabled), input, select, textarea") ?? []);
-      if (!controls.length) event.preventDefault();
-      const first = controls[0]; const last = controls[controls.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-    }
-  }}><h2>{title}</h2>{children}</div></div>;
-}
 
 function TextField({ id, label, value, limit, error, multiline = false, optional = false, onChange }: {
   id: string; label: string; value: string; limit: number; error?: string; multiline?: boolean; optional?: boolean; onChange: (value: string) => void;
@@ -104,6 +74,7 @@ function App() {
   const [worldModal, setWorldModal] = useState(false);
   const [worldEpoch, setWorldEpoch] = useState(0);
   const [view, setView] = useState<"work" | "world" | "chronicle">("work");
+  const [inbox, setInbox] = useState<{ quick: boolean; launcher: HTMLElement } | null>(null);
   const [worldVisited, setWorldVisited] = useState(false);
   const [progressEpoch, setProgressEpoch] = useState(0);
   const editorRef = useRef<HTMLElement>(null);
@@ -127,6 +98,27 @@ function App() {
   const lastCheckpoint = workspace?.daily.checkpoints.filter((item) => item.objective_id === selected?.id).slice(-1)[0];
   const lastConfirmed = [action?.updated_at, note?.updated_at, lastCheckpoint?.recorded_at].filter((value): value is string => !!value).sort().reverse()[0];
   const activeStudy = workspace?.study.manifests.find((item) => item.status === "active");
+  const canOpenInbox = !!workspace && view === "work" && !inbox && !editor && !guard && !preview
+    && !busy && !worldBusy && !worldModal && !dailyDirty && !progressDirty && !studyDirty;
+
+  function openInbox(quick: boolean, launcher: HTMLElement) {
+    setInbox({ quick, launcher });
+    setNotice("");
+  }
+  useEffect(() => {
+    if (!canOpenInbox) return;
+    const quickCapture = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || !event.ctrlKey || !event.shiftKey
+        || event.altKey || event.metaKey || event.key !== " ") return;
+      const focused = document.activeElement;
+      if (focused?.closest("input, textarea, select, [contenteditable], [role=dialog], form")) return;
+      event.preventDefault();
+      const launcher = focused instanceof HTMLElement && focused !== document.body ? focused : document.getElementById("quick-capture");
+      if (launcher) openInbox(true, launcher);
+    };
+    window.addEventListener("keydown", quickCapture);
+    return () => window.removeEventListener("keydown", quickCapture);
+  }, [canOpenInbox]);
 
   function adopt(next: Workspace, preferredProject?: string) {
     setWorkspace(next);
@@ -170,10 +162,10 @@ function App() {
     if (visibleError && !editor && !preview) errorNoticeRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [visibleError, editor, preview]);
 
-  async function perform(task: () => Promise<void>) {
+  async function perform(task: () => Promise<void>, report: (error: CommandError) => void = setError) {
     if (lock.current) return false;
     lock.current = true; setBusy(true); setError(null); setNotice("");
-    try { await task(); return true; } catch (cause: unknown) { setError(api.normalizeError(cause)); return false; }
+    try { await task(); return true; } catch (cause: unknown) { report(api.normalizeError(cause)); return false; }
     finally { lock.current = false; setBusy(false); }
   }
 
@@ -257,7 +249,8 @@ function App() {
   );
 
   return (
-    <main className="work-shell">
+    <>
+    <main className="work-shell" inert={!!inbox}>
       <header className="app-header">
         <div><p className="eyebrow">Your local workspace</p><h1>Ascension</h1></div>
         <span className="local-label">Stored on this device</span>
@@ -266,6 +259,11 @@ function App() {
         <button type="button" disabled={worldModal || !!guard || !!preview} className={view === "work" ? "" : "secondary"} aria-current={view === "work" ? "page" : undefined} onClick={() => setView("work")}>Work</button>
         <button type="button" disabled={worldModal || !!guard || !!preview} className={view === "world" ? "" : "secondary"} aria-current={view === "world" ? "page" : undefined} onClick={() => { setView("world"); setWorldVisited(true); }}>World</button>
         <button type="button" disabled={worldModal || !!guard || !!preview} className={view === "chronicle" ? "" : "secondary"} aria-current={view === "chronicle" ? "page" : undefined} onClick={() => { setView("chronicle"); setWorldVisited(true); }}>Chronicle</button>
+        {view === "work" && <div className="capture-controls">
+          <button type="button" className="secondary" disabled={!canOpenInbox} onClick={(event) => openInbox(false, event.currentTarget)}>Inbox</button>
+          <button type="button" className="secondary" id="quick-capture" disabled={!canOpenInbox} aria-keyshortcuts="Control+Shift+Space"
+            title="Ctrl+Shift+Space" onClick={(event) => openInbox(true, event.currentTarget)}>Quick capture</button>
+        </div>}
       </nav>}
       {loading && <p role="status">Opening your saved workspace...</p>}
       {!editor && !preview && errorNotice}
@@ -320,6 +318,7 @@ function App() {
                   <p className="detail-label">Criterion</p>
                   <p className="preserve-text">{selected.criterion}</p>
                 </details>
+                <RelatedCaptures captures={workspace.inbox.captures} objectiveId={selected.id} />
               </>
             )}
             {!editor && dailyObjective && <fieldset className="optional-controls" disabled={progressDirty || studyDirty}><legend className="visually-hidden">Daily work controls</legend>
@@ -451,7 +450,7 @@ function App() {
             <caption>Record counts</caption>
             <thead><tr><th scope="col">Records</th><th scope="col">Local</th><th scope="col">Incoming</th></tr></thead>
             <tbody>
-              {(["projects", "objectives", "actions", "notes", "criteria", "evidence", "snapshots", "acceptances", "corrections", "grants", "ledger", "commands", "wallet_bc", "schedule_epochs", "study_manifests", "opportunities", "assignments", "outcome_events", "exposures", "burdens", "reflections", "world_commands", "world_spends", "world_buildings", "world_reserved_bc", "world_spent_bc", "world_funded_sites", "world_endings", "objective_planning", "checkpoints", "checkpoint_commands"] as const).map((key) => (
+              {(["projects", "objectives", "actions", "notes", "criteria", "evidence", "snapshots", "acceptances", "corrections", "grants", "ledger", "commands", "wallet_bc", "schedule_epochs", "study_manifests", "opportunities", "assignments", "outcome_events", "exposures", "burdens", "reflections", "world_commands", "world_spends", "world_buildings", "world_reserved_bc", "world_spent_bc", "world_funded_sites", "world_endings", "objective_planning", "checkpoints", "checkpoint_commands", "captures", "capture_commands"] as const).map((key) => (
                 <tr key={key}>
                   <th scope="row">{key === "wallet_bc" ? "Build Credits" : (key[0].toUpperCase() + key.slice(1)).replace(/_/g, " ")}</th>
                   <td>{preview.current_counts[key]}</td><td>{preview.incoming_counts[key]}</td>
@@ -484,6 +483,12 @@ function App() {
         </Modal>
       )}
     </main>
+    {inbox && workspace && <CaptureDialog {...inbox} workspace={workspace} busy={busy} run={perform} onWorkspace={adopt}
+      onClose={() => setInbox(null)}
+      onSaved={() => { setInbox(null); setNotice("Capture saved on this device."); }}
+      onNewProject={() => { setInbox(null); editProject(); }}
+      onFocus={(id) => { setInbox(null); changeSelection(id); }} />}
+    </>
   );
 }
 

@@ -1,5 +1,6 @@
 use super::*;
 use crate::domain::*;
+use crate::inbox::CreateCaptureInput;
 use crate::progress::*;
 use crate::service::WorkspaceService;
 use crate::study::*;
@@ -103,6 +104,123 @@ fn wal_snapshot_is_standalone_and_full_authority_checked_before_finalization() {
         BackupState::Ready,
         "A standalone recovered database can make its own new snapshot"
     );
+}
+
+#[test]
+fn stage_4_5_snapshot_stays_read_only_and_migrates_without_erasing_capture_history() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("source.sqlite3");
+    let snapshots = directory.path().join("snapshots");
+    let mut service = WorkspaceService::open(&source, &directory.path().join("auto")).unwrap();
+    let w = restore(
+        &mut service,
+        include_bytes!("../../contracts/fixtures/sample-v1.json"),
+    );
+    let action = &w.actions[0];
+    let checkpoint = crate::daily::RecordCheckpointInput {
+        expected_generation: w.generation,
+        command_id: new_id(),
+        objective_id: action.objective_id.clone(),
+        note: "Synthetic checkpoint before upgrade".into(),
+        reference: None,
+        description: action.description.clone(),
+        stop_condition: action.stop_condition.clone(),
+        resumption_note: Some("Continue reviewing the sample.".into()),
+        supersedes: None,
+        correction_reason: None,
+    };
+    let saved = service.record_checkpoint(checkpoint.clone()).unwrap();
+    let date = day("2026-10-01");
+    create_snapshot(&source, &snapshots, date).unwrap();
+    let path = snapshots.join(filename(date));
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE capture_commands; DROP TABLE captures; PRAGMA user_version=6;")
+        .unwrap();
+    drop(old);
+    let bytes = fs::read(&path).unwrap();
+    let (legacy, _) = latest_export(&snapshots).unwrap();
+    let (records, version) = parse_import(&legacy).unwrap();
+    assert_eq!(version, 5);
+    assert_eq!(records, RecordSet::from(&saved.workspace));
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+
+    let copy = directory.path().join("copy.sqlite3");
+    fs::copy(&path, &copy).unwrap();
+    let backups = directory.path().join("migration-backups");
+    let mut migrated = WorkspaceService::open(&copy, &backups).unwrap();
+    assert_eq!(migrated.load_workspace().unwrap(), saved.workspace);
+    let backup = fs::read_dir(&backups)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let old = Connection::open_with_flags(backup, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    assert_eq!(
+        old.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))
+            .unwrap(),
+        6
+    );
+    assert_eq!(
+        encoded_records(&read_v6_snapshot(&old).unwrap()).unwrap(),
+        legacy
+    );
+    assert_eq!(
+        migrated.record_checkpoint(checkpoint).unwrap().workspace,
+        saved.workspace
+    );
+    let created = migrated
+        .create_capture(CreateCaptureInput {
+            expected_generation: saved.workspace.generation,
+            command_id: new_id(),
+            text: "Synthetic item after migration".into(),
+        })
+        .unwrap();
+    assert_eq!(
+        migrated
+            .preview_import(&legacy, "stage-4-5.json".into())
+            .unwrap_err()
+            .code,
+        "unsafe_legacy_import"
+    );
+    assert_eq!(migrated.load_workspace().unwrap(), created.workspace);
+}
+
+#[test]
+fn capture_only_write_schedules_replayable_recovery_and_missing_receipt_fails_validation() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("source.sqlite3");
+    let snapshots = directory.path().join("snapshots");
+    let mut service = WorkspaceService::open(&source, &snapshots).unwrap();
+    let input = CreateCaptureInput {
+        expected_generation: service.load_workspace().unwrap().generation,
+        command_id: new_id(),
+        text: "Check the synthetic outline".into(),
+    };
+    let saved = service.create_capture(input.clone()).unwrap();
+    assert_eq!(wait_for(&service).state, BackupState::Ready);
+    let (bytes, _) = latest_export(&snapshots).unwrap();
+    assert_eq!(bytes, service.export_bytes().unwrap());
+    let mut target = WorkspaceService::open(
+        &directory.path().join("target.sqlite3"),
+        &directory.path().join("target-backups"),
+    )
+    .unwrap();
+    let restored = restore(&mut target, &bytes);
+    assert_eq!(restored.inbox, saved.workspace.inbox);
+    assert_eq!(target.create_capture(input).unwrap().workspace, restored);
+    drop(service);
+    let file = inventory_snapshots(&snapshots)
+        .unwrap()
+        .0
+        .pop()
+        .unwrap()
+        .path;
+    Connection::open(file)
+        .unwrap()
+        .execute_batch("PRAGMA foreign_keys=OFF; DELETE FROM capture_commands;")
+        .unwrap();
+    assert!(latest_export(&snapshots).is_err());
 }
 
 #[test]

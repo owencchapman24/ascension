@@ -10,7 +10,11 @@ This is a **public** repository for a Windows-first, local-first productivity ap
 - Do not access APIs, cloud accounts, external project directories, connectors, or files other than normal public dependency registries without explicit approval.
 - Do not add Actions workflows until tests exist and the workflow is deliberately reviewed for permissions, secrets, trigger scope, and artifact retention. Public runners still have concurrency, storage and security considerations.
 
-## Current goal — GitHub Actions CI (owner authorized)
+## Current goal — Stage 4.6A
+
+The current milestone covers Quick Capture and Inbox on `feat/stage-4-6a-inbox`, based on the merged CI change `13a2884`. Read [Stage 4.6A](docs/specs/STAGE_4_6A.md) and [ADR-0008](docs/decisions/ADR-0008-capture-and-promotion.md). Preserve Stage 4.5 Work, recovery, evidence, studies and World. Use isolated synthetic Windows profiles for native verification. Keep delivery local. The earlier branch and stopping points below describe completed milestones. Further stages, real studies, changes to the normal installation, pushes, merges and releases remain outside this work.
+
+## Historical GitHub Actions CI authorization
 
 The owner authorizes a bounded CI milestone on `chore/github-actions-ci`, based on merged Stage 4.5 `4a6c32d0a84e61d5350baccc1e2640239ab409f7`. Add one reviewed, read-only `pull_request` workflow for the existing frontend and Windows Rust checks, with verified full-SHA action pins, pinned toolchains, bounded timeouts, and cancellation of superseded PR runs. Public upstream action/runner documentation and verification-tool downloads are authorized for this milestone. Use no secrets, write permissions, privileged triggers, self-hosted runners, caches, artifact uploads, installer builds, or installed-app automation. See `docs/implementation/CI_SETUP.md` for coverage, validation, and maintenance.
 
@@ -45,4 +49,4 @@ Do **not** add AI, API calls, broad project-file scanning, cloud sync, accounts,
 
 ## Working method
 
-Inspect `git status` and the environment first. Report missing Node/npm, Rust MSVC, Windows C++ Build Tools or WebView2 before requesting changes. Use pinned compatible dependencies and commit lockfiles. Make small, tested, reviewable commits; record test commands and real results. If a framework/toolchain change is necessary, propose the smallest alternative and request approval before switching. Maintain an architectural decision record for any departure from these constraints. **Stop at Stage 4.5 and request approval before expanding scope.**
+Inspect `git status` and the environment first. Report missing Node/npm, Rust MSVC, Windows C++ Build Tools or WebView2 before requesting changes. Use pinned compatible dependencies and commit lockfiles. Make small, tested, reviewable commits; record test commands and real results. If a framework/toolchain change is necessary, propose the smallest alternative and request approval before switching. Maintain an architectural decision record for any departure from these constraints. **Stop at Stage 4.6A and request approval before expanding scope.**

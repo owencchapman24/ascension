@@ -1,5 +1,6 @@
+pub(crate) mod json;
 use crate::domain::*;
-use crate::{daily, progress, study, world};
+use crate::{daily, inbox, progress, study, world};
 use rusqlite::{Connection, MAIN_DB, OpenFlags, TransactionBehavior, params};
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
@@ -13,7 +14,11 @@ const PROGRESS_MIGRATION: &str = include_str!("../../migrations/003_progress.sql
 const STUDY_MIGRATION: &str = include_str!("../../migrations/004_study.sql");
 const WORLD_MIGRATION: &str = include_str!("../../migrations/005_world.sql");
 const DAILY_MIGRATION: &str = include_str!("../../migrations/006_daily.sql");
-pub(crate) const DB_SCHEMA_VERSION: u32 = 6;
+const INBOX_MIGRATION: &str = include_str!("../../migrations/007_inbox.sql");
+pub(crate) const DB_SCHEMA_VERSION: u32 = 7;
+
+#[cfg(test)]
+mod inbox_tests;
 
 pub(crate) struct Repository {
     backup: crate::backup::BackupManager,
@@ -166,6 +171,10 @@ impl Repository {
             }
             if locked_version < 6 {
                 storage(transaction.execute_batch(DAILY_MIGRATION))?;
+                storage(transaction.pragma_update(None, "user_version", 6))?;
+            }
+            if locked_version < 7 {
+                storage(transaction.execute_batch(INBOX_MIGRATION))?;
                 storage(transaction.pragma_update(None, "user_version", DB_SCHEMA_VERSION))?;
             }
             read_workspace(&transaction)?;
@@ -232,8 +241,6 @@ impl Repository {
         if change(&mut workspace)? {
             workspace.generation = new_id();
             apply_workspace_changes(&transaction, &before, &workspace)?;
-            daily::sync(&transaction, &before.daily, &workspace.daily)?;
-            progress::sync_objectives(&transaction, &before.objectives, &workspace.objectives)?;
             workspace.progress = progress::read(&transaction)?;
             let mut records = RecordSet::from(&workspace);
             records.normalize();
@@ -262,7 +269,8 @@ impl Repository {
                 .transaction_with_behavior(TransactionBehavior::Immediate),
         )?;
         let result = change(&transaction)?;
-        let workspace = read_workspace(&transaction)?;
+        // Check the proposed state once and preserve actionable capacity errors.
+        let workspace = read_workspace_rows(&transaction, inbox::read(&transaction)?)?;
         validate_records(&RecordSet::from(&workspace))?;
         storage(transaction.commit())?;
         if self.connection.total_changes() != before_changes {
@@ -292,30 +300,7 @@ impl Repository {
             if current.generation != expected_generation {
                 return Err(CommandError::conflict());
             }
-            if source_schema < 4 && current.world.has_history() {
-                return Err(CommandError::new(
-                    "unsafe_legacy_import",
-                    "An older export cannot replace River Reach history or its accounting. Choose a complete Stage 4 export.",
-                ));
-            }
-            if source_schema < 3 && current.study.record_count() > 0 {
-                return Err(CommandError::new(
-                    "unsafe_legacy_import",
-                    "An older export cannot replace opportunity or study history. Choose a complete Stage 3c export.",
-                ));
-            }
-            if source_schema == 1 && !current.progress.grants.is_empty() {
-                return Err(CommandError::new(
-                    "unsafe_legacy_import",
-                    "A legacy v1 export cannot replace earned reward history. Choose a complete Stage 3b export.",
-                ));
-            }
-            if source_schema < 5 && current.daily.has_history(&current.objectives) {
-                return Err(CommandError::new(
-                    "unsafe_legacy_import",
-                    "An older export cannot replace objective organization or checkpoint history. Choose a complete Stage 4.5 export.",
-                ));
-            }
+            current.ensure_can_restore(source_schema)?;
             validate_records(&records)?;
             if RecordSet::from(&current) == records {
                 diagnostic::unchanged();
@@ -435,6 +420,34 @@ fn write_restore_backup(workspace: &Workspace, backup_dir: &Path) -> Result<(), 
 }
 
 pub(crate) fn read_workspace(connection: &Connection) -> Result<Workspace, CommandError> {
+    let workspace = read_workspace_rows(connection, inbox::read(connection)?)?;
+    validate_records(&RecordSet::from(&workspace)).map_err(|_| CommandError::storage())?;
+    Ok(workspace)
+}
+
+/// Read a Stage 4.5 snapshot without migrating it or advertising it as a
+/// complete capture backup. The v5 source version preserves restore guards.
+pub(crate) fn read_v6_snapshot(connection: &Connection) -> Result<RecordSet, CommandError> {
+    let has_inbox: bool = storage(connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name IN ('captures','capture_commands'))",
+        [],
+        |row| row.get(0),
+    ))?;
+    if has_inbox {
+        return Err(CommandError::storage());
+    }
+    let workspace = read_workspace_rows(connection, inbox::InboxState::default())?;
+    let mut records = RecordSet::from(&workspace);
+    records.schema_version = 5;
+    records.inbox = None;
+    validate_records(&records)?;
+    Ok(records)
+}
+
+fn read_workspace_rows(
+    connection: &Connection,
+    inbox: inbox::InboxState,
+) -> Result<Workspace, CommandError> {
     let (generation, selected_objective_id): (String, Option<String>) =
         storage(connection.query_row(
             "SELECT generation,selected_objective_id FROM workspace_state WHERE singleton=1",
@@ -514,9 +527,9 @@ pub(crate) fn read_workspace(connection: &Connection) -> Result<Workspace, Comma
         study: study::read(connection)?,
         world: world::read(connection)?,
         daily: daily::read(connection)?,
+        inbox,
     };
     valid_id(&workspace.generation).map_err(|_| CommandError::storage())?;
-    validate_records(&RecordSet::from(&workspace)).map_err(|_| CommandError::storage())?;
     Ok(workspace)
 }
 
@@ -638,6 +651,14 @@ pub(crate) fn apply_workspace_changes(
         "UPDATE workspace_state SET generation=?1,selected_objective_id=?2 WHERE singleton=1",
         params![after.generation, after.selected_objective_id],
     ))?;
+    // Ordinary creation and capture promotion initialize the same planning,
+    // parent, draft criterion and reward slot rows in the caller's transaction.
+    if before.daily.objectives != after.daily.objectives {
+        daily::sync(connection, &before.daily, &after.daily)?;
+    }
+    if before.objectives != after.objectives {
+        progress::sync_objectives(connection, &before.objectives, &after.objectives)?;
+    }
     Ok(())
 }
 
@@ -648,6 +669,8 @@ fn replace_workspace_for_restore(
     workspace: &Workspace,
 ) -> Result<(), CommandError> {
     use crate::restore_diagnostics as diagnostic;
+    diagnostic::phase("clear_inbox");
+    inbox::clear(connection)?;
     diagnostic::phase("clear_daily");
     daily::clear(connection)?;
     diagnostic::phase("clear_world");
@@ -724,6 +747,8 @@ fn replace_workspace_for_restore(
     world::restore(connection, &workspace.world)?;
     diagnostic::phase("restore_daily");
     daily::restore(connection, &workspace.daily)?;
+    diagnostic::phase("restore_inbox");
+    inbox::restore(connection, &workspace.inbox)?;
     diagnostic::phase("update_workspace_state");
     storage(connection.execute(
         "UPDATE workspace_state SET generation=?1,selected_objective_id=?2 WHERE singleton=1",

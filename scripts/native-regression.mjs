@@ -113,17 +113,18 @@ function portableStudy(value) {
   assert.equal(study.manifests.length, 0, 'Use complete exports for study-history comparisons');
   return study;
 }
-const recordSet = value => ({ format: 'ascension-records', schema_version: 5,
+const recordSet = value => ({ format: 'ascension-records', schema_version: 6,
   selected_objective_id: value.selected_objective_id,
   ...Object.fromEntries(['projects', 'objectives', 'actions', 'notes'].map(key => [key, [...value[key]].sort((a, b) => a.id.localeCompare(b.id))])),
-  progress: value.progress, study: portableStudy(value.study), world: value.world, daily: value.daily });
+  progress: value.progress, study: portableStudy(value.study), world: value.world, daily: value.daily, inbox: value.inbox });
 const counts = value => [...['projects', 'objectives', 'actions', 'notes'].map(key => value[key].length),
   ...['criteria', 'evidence', 'snapshots', 'acceptances', 'corrections', 'grants', 'ledger', 'commands'].map(key => value.progress[key].length), value.progress.wallet_bc,
   ...['epochs','manifests','opportunities','assignments','outcomes','exposures','burdens','reflections'].map(key=>value.study[key].length),
   value.world.commands.length, value.world.spending.length, value.world.chapter?.layout.length ?? 0,
   value.world.chapter?.queue?.reserved_bc ?? 0, value.world.spending.reduce((sum,row)=>sum+row.amount_bc,0),
   value.world.chapter?.funded_site_count ?? 0, value.world.chapter?.completion ? 1 : 0,
-  value.daily.objectives.length, value.daily.checkpoints.length, value.daily.commands.length];
+  value.daily.objectives.length, value.daily.checkpoints.length, value.daily.commands.length,
+  value.inbox.captures.length, value.inbox.commands.length];
 const emptyProgress = () => ({registry_revision:0,parents:[],slots:[],criteria:[],evidence:[],validators:[],snapshots:[],acceptances:[],corrections:[],grants:[],ledger:[],audit:[],commands:[],wallet_bc:0});
 const backupsRoot = path.join(root, 'profile', 'backups');
 async function backups() {
@@ -189,10 +190,21 @@ async function typeAt(id, value) {
 }
 async function closeApplication() {
   if (!application || application.exitCode !== null || application.signalCode !== null) return;
-  // WM_CLOSE targets only the child process started by this harness. No UIA/system settings.
-  const result = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-    `$p = Get-Process -Id ${application.pid} -ErrorAction Stop; if (!$p.CloseMainWindow()) { throw 'No main window' }`],
-  { windowsHide: true, encoding: 'utf8' });
+  // Process.MainWindowHandle can resolve to a transient helper. Close only
+  // the visible Work window belonging to this invocation's exact executable.
+  const result = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+    $ErrorActionPreference = 'Stop'
+    $p = Get-Process -Id ${application.pid}
+    if ($p.Path -ne $env:ASCENSION_VERIFY_EXE) { throw 'Unexpected verification executable' }
+    Add-Type -AssemblyName UIAutomationClient
+    Add-Type -AssemblyName UIAutomationTypes
+    $filter = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$p.Id)
+    $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,$filter)
+    $work = @($windows | Where-Object { $_.Current.Name -like 'Ascension*Work' })
+    if ($work.Count -ne 1) { throw 'Expected one verification Work window' }
+    $work[0].GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+  `], { windowsHide: true, encoding: 'utf8', timeout: 15000,
+    env: { ...process.env, ASCENSION_VERIFY_EXE: executable } });
   assert.equal(result.trim(), '');
   await until(() => application.exitCode !== null || application.signalCode !== null, 'native app exit');
   client?.close();
@@ -514,7 +526,7 @@ try {
     nativeDialog,ready,closeApplication,launch,checks});
   await verifyWorld({evaluate,clientSend:(...args)=>client.send(...args),clickButton,typeAt,workspace,until,notice,root,exportFile,previewFile,
     nativeDialog,ready,closeApplication,launch,checks,key,resizeWindow});
-  await verifyDaily({evaluate,clientSend:(...args)=>client.send(...args),clickButton,typeAt,workspace,until,notice,root,exportFile,previewFile,
+  await verifyDaily({evaluate,clientSend:(...args)=>client.send(...args),clickButton,typeAt,workspace,until,notice,root,exportFile,previewFile,durableView,
     nativeDialog,ready,closeApplication,launch,checks,key,resizeWindow,backupsRoot});
   const inheritedChecks = checks.length;
   const restoreStress = restoreStressEnabled ? await verifyRestoreStress({evaluate,clientSend:(...args)=>client.send(...args),clickButton,workspace,until,
