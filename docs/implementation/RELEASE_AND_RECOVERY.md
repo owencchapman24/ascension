@@ -1,5 +1,7 @@
 # Development releases, upgrades, and recovery
 
+Stage 4.8 moves database v9 to v10. Before a normal upgrade, preserve a complete private v8 export. Migration creates an empty steward table. Previous v9 daily snapshots export as v8 JSON. Once a steward has been saved, versions 1–8 cannot replace the workspace. Use **Export records** after personalizing to keep a current v9 copy. A complete v9 replacement with zero stewards removes an existing one after confirmation and backup. Review the **Stewards** counts and keep names and titles private. Journal entries follow the restored chapter and its original ending.
+
 Stage 4.7 moves database v8 to v9. Before a normal upgrade, preserve a private complete v7 export. Migration adds two empty routine tables. Old database v8 daily snapshots export as v7 and cannot replace a workspace with even one routine. A daily recovery point may predate the upgrade. Use **Export records** for a fresh v8 copy after important entries. Review routine and occurrence counts before replacement. Missing records in a confirmed v8 replacement will be removed after backup.
 
 ## Earlier upgrades

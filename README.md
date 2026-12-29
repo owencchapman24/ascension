@@ -2,6 +2,8 @@
 
 Ascension is a Windows-first, local-first workspace for resuming a concrete next action. [Stage 3b](docs/specs/STAGE_3B.md) adds prospective criteria, evidence, local acceptance, corrections, and fictional Build Credits. [Stage 3c](docs/specs/STAGE_3C.md) adds optional work opportunities, personal-study infrastructure, and a fixed restoration scene. [Stage 4](docs/specs/STAGE_4.md) adds River Reach, one optional strategy chapter of The Beacon Commonwealth. It requires no AI, account, or network service.
 
+[Stage 4.8](docs/specs/STAGE_4_8.md) adds a steward, a settlement journal and optional feedback about queued buildings. See the [Stage 4.8 verification notes](docs/implementation/STAGE_4_8_VERIFICATION.md).
+
 [Stage 4.7](docs/specs/STAGE_4_7.md) adds optional scheduled routines and weekly targets to Work. See the [Stage 4.7 verification notes](docs/implementation/STAGE_4_7_VERIFICATION.md).
 
 [Stage 4.6C](docs/specs/STAGE_4_6C.md) adds a manual handoff from Work. See the [Stage 4.6C verification notes](docs/implementation/STAGE_4_6C_VERIFICATION.md).
@@ -28,9 +30,10 @@ The accepted stack is React + TypeScript + Vite, a Tauri 2 desktop shell, and pr
 - [ADR-0009 — one current action and an ordered queue](docs/decisions/ADR-0009-project-flow.md)
 - [ADR-0010 — previewed plain-text handoff](docs/decisions/ADR-0010-context-handoff.md)
 - [ADR-0011 — routine periods and occurrence identity](docs/decisions/ADR-0011-routine-periods.md)
+- [ADR-0012 — Commonwealth identity and discoveries](docs/decisions/ADR-0012-commonwealth-identity.md)
 - [Record, command, and interchange contracts](contracts/README.md)
 
-The [contract](contracts/README.md) describes database migration v9, complete interchange v8 and compatibility with v1–v7 files.
+The [contract](contracts/README.md) describes database migration v10, complete interchange v9 and compatibility with v1–v8 files.
 
 ## Save a thought
 
@@ -88,6 +91,12 @@ E00 is explicitly started feasibility logging. The proposed 90% completeness and
 **View construction** opens the optional original SVG settlement. One issued BC restores one of 64 fixed units. The scene progresses while hidden, retains courtesy credits after factual correction, and saturates at 64 while legitimate ledger issuance continues. It cannot grant, spend, reserve, or collect credits. There are no strategic choices or absence penalties. Construction is an untested presentation hypothesis, not evidence of increased productivity.
 
 ## Optional River Reach chapter
+
+Choose **World → Edit steward** to try a name, title, animal emblem, settlement crest and colors. Both text fields are optional. **Save steward** works even before entering River Reach and costs nothing. **Use defaults** fills the editor with the original style. Save to apply it.
+
+Open **Settlement journal** to meet Nera Vale and Bram Reed. Their illustrated keepsakes appear at one, three and six permanently funded sites. The original Chronicle ending supplies the final keepsake. Returning, rearranging buildings or exploring another route keeps the same collection.
+
+In **Work → Progress and evidence**, turn on **Show fictional rewards** to see the credits from an acceptance and whether a queued building is affordable. Pick **Continue working** or **Visit the Commonwealth** when ready. Visiting leaves reservations and construction to you. The extra feedback is hidden by default. During active E00 or E01, the new World features and links are withheld.
 
 Open **World**, then enter River Reach. Six named parcels support six building types: three two-site specialists and three compact mixed buildings. Compare Engineering, Knowledge, and Diplomacy against the visible Stone Causeway, River Compact, and Beacon Mesh requirements. These are fictional settlement capabilities, not personal attributes.
 
@@ -162,7 +171,7 @@ Use **Export records** to save a complete portable JSON copy of committed work a
 
 **Import records** opens and validates a file, then displays local and incoming record counts. **Replace local records** is a separate confirmation: the incoming record set replaces the local set, including removal of records absent from the file. The app creates a synchronized `before-restore-<UUID>.json` backup first. If the backup or replacement fails, the existing workspace remains intact. Reimporting equivalent records is a no-op, preserving identities and revisions. Invalid JSON, duplicate identities, broken references, and unsupported schema versions are rejected before replacement.
 
-Pre-restore backups use complete v8 JSON. They include routines and their history, Project Flow, captures and command history, objective organization, checkpoints, frozen studies, River Reach accounting and the Chronicle. Files through v7 cannot erase routines. Files through v6 cannot erase Project Flow records. Files through v5 cannot erase captures. Earlier daily snapshots from database v6, v7 and v8 remain readable as v5, v6 and v7 JSON respectively. Database upgrades create verified `before-migration-<UUID>.sqlite3` snapshots. These SQLite files are separate from JSON imports.
+Pre-restore backups use complete v9 JSON. They include the steward and crest, routines and their history, Project Flow, captures and command history, objective organization, checkpoints, frozen studies, River Reach accounting and the Chronicle. Files through v8 cannot erase a saved steward. Files through v7 cannot erase routines. Files through v6 cannot erase Project Flow records. Files through v5 cannot erase captures. Earlier daily snapshots from database v6–v9 remain readable as v5–v8 JSON respectively. Database upgrades create verified `before-migration-<UUID>.sqlite3` snapshots. These SQLite files are separate from JSON imports.
 
 Automatic recovery creates at most one coherent snapshot after changed data on each local day of use. It retains the seven newest daily points plus one point in each of three newest represented months. Migration and pre-restore copies are never automatically pruned. The recovery panel shows the latest verified date and any nonblocking warning. A backup failure does not undo a successful save. **Preview recovery** uses the same explicit replacement confirmation; **Export recovery copy** writes the latest verified snapshot as portable JSON and also works from a storage-error screen. No database is automatically replaced. Backups contain entered work and evidence; keep them private. Save **Export records** to a user-chosen external/off-device location for protection against device loss: snapshots on the same device cannot provide that protection.
 
@@ -170,6 +179,6 @@ Modern imports and saved workspaces are bounded to 12 MiB and 12,500 records acr
 
 ## Repository safety and contribution scope
 
-Follow [AGENTS.md](AGENTS.md). Use synthetic records in fixtures and diagnostics. Keep personal work, credentials, database files, runtime backups, installer output, and private exports out of Git. The [CI setup](docs/implementation/CI_SETUP.md) defines read-only pull-request checks for the frontend and Windows Rust suites. Installed Windows verification runs separately on a local machine. There is no release automation, and local build commands do not push or publish anything. Product scope expansion beyond Stage 4.7 requires separate owner authorization.
+Follow [AGENTS.md](AGENTS.md). Use synthetic records in fixtures and diagnostics. Keep personal work, credentials, database files, runtime backups, installer output, and private exports out of Git. The [CI setup](docs/implementation/CI_SETUP.md) defines read-only pull-request checks for the frontend and Windows Rust suites. Installed Windows verification runs separately on a local machine. There is no release automation, and local build commands do not push or publish anything. Product scope expansion beyond Stage 4.8 requires separate owner authorization.
 
 Restore replaces the workspace. Archiving hides work and factual correction preserves earlier accounts. See the [release and recovery guidance](docs/implementation/RELEASE_AND_RECOVERY.md) before any normal-profile upgrade.

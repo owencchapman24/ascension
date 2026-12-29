@@ -10,7 +10,11 @@ This is a **public** repository for a Windows-first, local-first productivity ap
 - Do not access APIs, cloud accounts, external project directories, connectors, or files other than normal public dependency registries without explicit approval.
 - Do not add Actions workflows until tests exist and the workflow is deliberately reviewed for permissions, secrets, trigger scope, and artifact retention. Public runners still have concurrency, storage and security considerations.
 
-## Current goal — Stage 4.7
+## Current goal — Stage 4.8
+
+[Commonwealth Identity](docs/specs/STAGE_4_8.md) follows the Stage 4.7 merge at `b0eb83f` on `feat/stage-4-8-commonwealth-identity`. See [ADR-0012](docs/decisions/ADR-0012-commonwealth-identity.md). Keep the steward optional and free. Derive journal entries from funded sites and the original Chronicle ending. Show fictional acceptance feedback only on request, using committed records. Preserve Work, evidence, accounting, studies, the fixed restoration scene and previous recovery points. Verify with isolated synthetic records. Keep implementation local. Publication and normal-profile upgrades require separate authorization.
+
+## Historical Stage 4.7 scope
 
 [Routines and Weekly Targets](docs/specs/STAGE_4_7.md) follows the Stage 4.6C merge at `71ad3dc` on `feat/stage-4-7-routines`. See [ADR-0011](docs/decisions/ADR-0011-routine-periods.md). Keep routines optional, local and separate from Work focus, evidence, study assignments and rewards. Preserve local dates, stable occurrence IDs, weekly targets already in use, and prior recovery points. Verify migrations, rollback and offline use on disposable synthetic profiles. Local implementation only. Publication and upgrades of the normal installation are separate decisions.
 
@@ -61,4 +65,4 @@ Do **not** add AI, API calls, broad project-file scanning, cloud sync, accounts,
 
 ## Working method
 
-Inspect `git status` and the environment first. Report missing Node/npm, Rust MSVC, Windows C++ Build Tools or WebView2 before requesting changes. Use pinned compatible dependencies and commit lockfiles. Make small, tested, reviewable commits; record test commands and real results. If a framework/toolchain change is necessary, propose the smallest alternative and request approval before switching. Maintain an architectural decision record for any departure from these constraints. **Stop at Stage 4.7 and request approval before expanding scope.**
+Inspect `git status` and the environment first. Report missing Node/npm, Rust MSVC, Windows C++ Build Tools or WebView2 before requesting changes. Use pinned compatible dependencies and commit lockfiles. Make small, tested, reviewable commits; record test commands and real results. If a framework/toolchain change is necessary, propose the smallest alternative and request approval before switching. Maintain an architectural decision record for any departure from these constraints. **Stop at Stage 4.8 and request approval before expanding scope.**
