@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { dropEmptyInbox } from './native-inbox.mjs';
+import { historicalStressSource } from './native-restore-stress.mjs';
 
 const contentVersion = 'river-reach-v1';
 const causeway = () => [
@@ -150,10 +151,10 @@ export async function verifyWorld(h) {
   }
 
   // The Stage 3c suite leaves a populated study history but no game decisions.
-  const populated = await exportFile('stage4-populated-stage3c.json');
-  assert.equal(populated.world.chapter, null);
-  assert.equal(populated.world.commands.length, 0);
-  assert.equal(populated.world.spending.length, 0);
+  const original = await exportFile('stage4-populated-stage3c.json');
+  assert.equal(original.world.chapter, null);
+  assert.equal(original.world.commands.length, 0);
+  assert.equal(original.world.spending.length, 0);
   const beforeMigration = await workspace();
   const backupRoot = path.join(root, 'profile', 'backups');
   const priorBackups = new Set((await readdir(backupRoot)).filter(name => name.endsWith('.sqlite3')));
@@ -366,7 +367,7 @@ export async function verifyWorld(h) {
   checks.push('Installed factual correction retains credit, investment and Chronicle; H1 shows 24 cumulative issued units with zero available BC; keyboard layout controls/dialog focus work; actual narrow native window has no horizontal overflow');
 
   const complete = await measured('complete_export', () => exportFile('world-complete.json'));
-  const unsafe = { ...complete, schema_version: 3 }; delete unsafe.world; delete unsafe.daily; delete unsafe.inbox; delete unsafe.flow;
+  const unsafe = { ...complete, schema_version: 3 }; delete unsafe.world; delete unsafe.daily; delete unsafe.inbox; delete unsafe.flow; delete unsafe.routines;
   const unsafePath = path.join(root, 'world-unsafe-stage3c.json');
   await writeFile(unsafePath, JSON.stringify(unsafe));
   const beforeUnsafe = await workspace();
@@ -387,6 +388,11 @@ export async function verifyWorld(h) {
   // Each route receives an independent real chapter ending in this disposable
   // profile. Restore a full coherent synthetic snapshot between alternatives;
   // do not rewrite the first ending of an already-completed province.
+  // Later offline probes compare the whole workspace, including the clock-based
+  // visibility of study assignments. Keep the synthetic cues out of that window.
+  // The original migration and live cue tests above still use the original dates.
+  const { full: populated, derivation } = historicalStressSource(original, Date.now());
+  await writeFile(path.join(root, 'world-study-derivation.json'), JSON.stringify(derivation, null, 2));
   await restoreExact(populated, 'river-compact-source.json');
   await transact({ kind: 'initialize' });
   await transact({ kind: 'select_route', route: 'river_compact' });
