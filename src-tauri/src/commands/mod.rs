@@ -134,6 +134,17 @@ pub(crate) async fn reorder_objectives(
 }
 
 #[tauri::command]
+pub(crate) async fn change_flow(
+    state: State<'_, AppState>,
+    input: crate::flow::ChangeFlowInput,
+) -> Result<Workspace, CommandError> {
+    service_task(state.inner().clone(), move |service| {
+        service.change_flow(input)
+    })
+    .await
+}
+
+#[tauri::command]
 pub(crate) async fn create_capture(
     state: State<'_, AppState>,
     input: CreateCaptureInput,

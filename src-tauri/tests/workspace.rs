@@ -101,7 +101,7 @@ fn save_input(workspace: &Workspace, note: Option<String>) -> SaveWorkInput {
 }
 
 fn assert_legacy_records_preserved(actual: &RecordSet, legacy: &RecordSet) {
-    assert_eq!(actual.schema_version, 6);
+    assert_eq!(actual.schema_version, 7);
     assert_eq!(actual.format, legacy.format);
     assert_eq!(actual.projects, legacy.projects);
     assert_eq!(actual.objectives, legacy.objectives);
@@ -154,7 +154,7 @@ fn initialization_and_restart_preserve_authoritative_records_and_selection() {
         connection
             .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
             .unwrap(),
-        7
+        8
     );
 }
 
@@ -780,27 +780,40 @@ fn every_saved_workspace_remains_within_the_reimportable_export_size_limit() {
     assert_eq!(fixture.service.load_workspace().unwrap(), original);
     assert!(fixture.restore(&bytes).unchanged);
 
-    // The empty v6 inbox adds a few bytes even when no captures exist.
-    // Preserve a full v5 export, then prove its new representation fits too.
-    records.schema_version = 5;
-    records.inbox = None;
-    let padding = MAX_IMPORT_BYTES - serde_json::to_vec_pretty(&records).unwrap().len();
-    let note = records
-        .notes
-        .iter_mut()
-        .find(|n| n.text.len() + padding <= 8_000)
-        .unwrap();
-    note.text.push_str(&"x".repeat(padding));
-    let v5 = serde_json::to_vec_pretty(&records).unwrap();
-    assert_eq!(v5.len(), MAX_IMPORT_BYTES);
-    let migrated = fixture.restore(&v5).workspace;
-    let v6 = fixture.service.export_bytes().unwrap();
-    assert!(v6.len() <= MAX_IMPORT_BYTES);
-    assert_eq!(
-        serde_json::from_slice::<RecordSet>(&v6).unwrap(),
-        RecordSet::from(&migrated)
+    // Mandatory empty sections must not strand a full v5 or v6 export.
+    records.flow = None;
+    for version in [6, 5] {
+        records.schema_version = version;
+        if version == 5 {
+            records.inbox = None;
+        }
+        let padding = MAX_IMPORT_BYTES - serde_json::to_vec_pretty(&records).unwrap().len();
+        let note = records
+            .notes
+            .iter_mut()
+            .find(|n| n.text.len() + padding <= 8_000)
+            .unwrap();
+        note.text.push_str(&"x".repeat(padding));
+        let full = serde_json::to_vec_pretty(&records).unwrap();
+        assert_eq!(full.len(), MAX_IMPORT_BYTES);
+        let migrated = fixture.restore(&full).workspace;
+        let v7 = fixture.service.export_bytes().unwrap();
+        assert!(v7.len() <= MAX_IMPORT_BYTES);
+        assert_eq!(
+            serde_json::from_slice::<RecordSet>(&v7).unwrap(),
+            RecordSet::from(&migrated)
+        );
+        assert!(fixture.restore(&v7).unchanged);
+    }
+    // Stage 4.6A exported full-size v5 workspaces as compact v6 JSON.
+    records.schema_version = 6;
+    records.inbox = Some(Default::default());
+    assert!(serde_json::to_vec_pretty(&records).unwrap().len() > MAX_IMPORT_BYTES);
+    assert!(
+        fixture
+            .restore(&serde_json::to_vec(&records).unwrap())
+            .unchanged
     );
-    assert!(fixture.restore(&v6).unchanged);
 }
 
 fn seed_v1(path: &Path) -> RecordSet {
@@ -1346,7 +1359,7 @@ fn valid_sqlite_with_corrupted_current_records_is_rejected_without_replacing_rec
             connection
                 .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
                 .unwrap(),
-            7
+            8
         );
         assert!(
             fs::read_dir(&fixture.backups)

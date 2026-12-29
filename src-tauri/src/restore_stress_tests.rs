@@ -3,6 +3,7 @@ use crate::{
     backup::{self, BackupPhase, BackupState, test_gate},
     daily::*,
     domain::*,
+    flow::{ChangeFlowInput, FlowChange},
     inbox::{CreateCaptureInput, PromoteCaptureInput},
     progress::*,
     service::WorkspaceService,
@@ -379,7 +380,28 @@ fn fixture() -> Fixture {
         title: "Review the synthetic result".into(),
         criterion: "The synthetic checklist is reviewed.".into(),
     };
-    service.promote_capture(promotion.clone()).unwrap();
+    let promoted = service.promote_capture(promotion.clone()).unwrap();
+    let owner = promoted.capture.promoted_objective_id.unwrap();
+    let w = service
+        .change_flow(ChangeFlowInput {
+            expected_generation: promoted.workspace.generation,
+            objective_id: owner.clone(),
+            change: FlowChange::AddStep {
+                description: "Review one example.".into(),
+                stop_condition: "The sample has two labels.".into(),
+            },
+        })
+        .unwrap();
+    service
+        .change_flow(ChangeFlowInput {
+            expected_generation: w.generation,
+            objective_id: owner,
+            change: FlowChange::AddReference {
+                label: "Diagram".into(),
+                location: "Page two".into(),
+            },
+        })
+        .unwrap();
     let complete = service.export_bytes().unwrap();
     let w = service.load_workspace().unwrap();
     assert_eq!(w.progress.wallet_bc, 24);
@@ -388,6 +410,8 @@ fn fixture() -> Fixture {
     assert_eq!(w.daily.checkpoints.len(), 2);
     assert_eq!(w.inbox.captures.len(), 1);
     assert_eq!(w.inbox.commands.len(), 2);
+    assert_eq!(w.flow.steps.len(), 1);
+    assert_eq!(w.flow.references.len(), 1);
     assert!(w.world.chapter.unwrap().completion.is_some());
     drop(service);
     let point = fs::read_dir(&backups)

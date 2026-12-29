@@ -9,6 +9,8 @@ import BackupPanel from "./work/BackupPanel";
 import ObjectiveManager, { organizedObjectives } from "./work/ObjectiveManager";
 import Modal from "./Modal";
 import CaptureDialog, { RelatedCaptures } from "./work/CaptureDialog";
+import FlowDialog, { StepStatus } from "./work/FlowDialog";
+import { savedWorkVersion } from "./work/flow";
 import "./App.css";
 
 const RiverReach = lazy(() => import("./world/RiverReach"));
@@ -16,7 +18,7 @@ const RiverReach = lazy(() => import("./world/RiverReach"));
 type Editor =
   | { kind: "project"; id: string | null; title: string }
   | { kind: "objective"; id: string | null; project_id: string; title: string; criterion: string }
-  | { kind: "work"; objective_id: string; description: string; stop_condition: string; note: string };
+  | { kind: "work"; objective_id: string; description: string; stop_condition: string; note: string; savedVersion: string };
 type Guard = { action: () => void; description: string; onKeep?: () => void };
 type ValidationError = { message: string; field: string };
 
@@ -75,6 +77,7 @@ function App() {
   const [worldEpoch, setWorldEpoch] = useState(0);
   const [view, setView] = useState<"work" | "world" | "chronicle">("work");
   const [inbox, setInbox] = useState<{ quick: boolean; launcher: HTMLElement } | null>(null);
+  const [flow, setFlow] = useState<{ objective: Objective; launcher: HTMLElement } | null>(null);
   const [worldVisited, setWorldVisited] = useState(false);
   const [progressEpoch, setProgressEpoch] = useState(0);
   const editorRef = useRef<HTMLElement>(null);
@@ -94,11 +97,15 @@ function App() {
   }, [dailyObjective]);
   const project = workspace?.projects.find((item) => item.id === projectId);
   const action = workspace?.actions.find((item) => item.objective_id === selected?.id);
+  const currentStep = workspace?.flow.steps.find((item) => item.current_action_id === action?.id);
+  const referenceCount = workspace?.flow.references.filter((item) => item.objective_id === selected?.id).length;
+  const changedWork = editor?.kind === "work" && workspace && (!workspace.objectives.some((item) => item.id === editor.objective_id)
+    || savedWorkVersion(workspace, editor.objective_id) !== editor.savedVersion);
   const note = workspace?.notes.find((item) => item.objective_id === selected?.id);
   const lastCheckpoint = workspace?.daily.checkpoints.filter((item) => item.objective_id === selected?.id).slice(-1)[0];
   const lastConfirmed = [action?.updated_at, note?.updated_at, lastCheckpoint?.recorded_at].filter((value): value is string => !!value).sort().reverse()[0];
   const activeStudy = workspace?.study.manifests.find((item) => item.status === "active");
-  const canOpenInbox = !!workspace && view === "work" && !inbox && !editor && !guard && !preview
+  const canOpenTools = !!workspace && view === "work" && !inbox && !flow && !editor && !guard && !preview
     && !busy && !worldBusy && !worldModal && !dailyDirty && !progressDirty && !studyDirty;
 
   function openInbox(quick: boolean, launcher: HTMLElement) {
@@ -106,7 +113,7 @@ function App() {
     setNotice("");
   }
   useEffect(() => {
-    if (!canOpenInbox) return;
+    if (!canOpenTools) return;
     const quickCapture = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing || !event.ctrlKey || !event.shiftKey
         || event.altKey || event.metaKey || event.key !== " ") return;
@@ -118,7 +125,7 @@ function App() {
     };
     window.addEventListener("keydown", quickCapture);
     return () => window.removeEventListener("keydown", quickCapture);
-  }, [canOpenInbox]);
+  }, [canOpenTools]);
 
   function adopt(next: Workspace, preferredProject?: string) {
     setWorkspace(next);
@@ -189,8 +196,9 @@ function App() {
   function editProject(item?: Project) { openEditor({ kind: "project", id: item?.id ?? null, title: item?.title ?? "" }); }
   function editObjective(item?: Objective) { openEditor({ kind: "objective", id: item?.id ?? null, project_id: item?.project_id ?? projectId, title: item?.title ?? "", criterion: item?.criterion ?? "" }); }
   function editWork() {
-    if (!selected) return;
-    openEditor({ kind: "work", objective_id: selected.id, description: action?.description ?? "", stop_condition: action?.stop_condition ?? "", note: note?.text ?? "" });
+    if (!selected || !workspace) return;
+    openEditor({ kind: "work", objective_id: selected.id, description: action?.description ?? "", stop_condition: action?.stop_condition ?? "", note: note?.text ?? "",
+      savedVersion: savedWorkVersion(workspace, selected.id) });
   }
   function reload() {
     protectedAction("Reloading saved records will discard this unsaved draft.", () => void perform(async () => {
@@ -208,7 +216,7 @@ function App() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!workspace || !editor || lock.current) return;
+    if (!workspace || !editor || lock.current || changedWork) return;
     setValidationError(null);
     setError(null);
     const invalid = validateEditor(editor);
@@ -250,7 +258,7 @@ function App() {
 
   return (
     <>
-    <main className="work-shell" inert={!!inbox}>
+    <main className="work-shell" inert={!!inbox || !!flow}>
       <header className="app-header">
         <div><p className="eyebrow">Your local workspace</p><h1>Ascension</h1></div>
         <span className="local-label">Stored on this device</span>
@@ -260,8 +268,8 @@ function App() {
         <button type="button" disabled={worldModal || !!guard || !!preview} className={view === "world" ? "" : "secondary"} aria-current={view === "world" ? "page" : undefined} onClick={() => { setView("world"); setWorldVisited(true); }}>World</button>
         <button type="button" disabled={worldModal || !!guard || !!preview} className={view === "chronicle" ? "" : "secondary"} aria-current={view === "chronicle" ? "page" : undefined} onClick={() => { setView("chronicle"); setWorldVisited(true); }}>Chronicle</button>
         {view === "work" && <div className="capture-controls">
-          <button type="button" className="secondary" disabled={!canOpenInbox} onClick={(event) => openInbox(false, event.currentTarget)}>Inbox</button>
-          <button type="button" className="secondary" id="quick-capture" disabled={!canOpenInbox} aria-keyshortcuts="Control+Shift+Space"
+          <button type="button" className="secondary" disabled={!canOpenTools} onClick={(event) => openInbox(false, event.currentTarget)}>Inbox</button>
+          <button type="button" className="secondary" id="quick-capture" disabled={!canOpenTools} aria-keyshortcuts="Control+Shift+Space"
             title="Ctrl+Shift+Space" onClick={(event) => openInbox(true, event.currentTarget)}>Quick capture</button>
         </div>}
       </nav>}
@@ -301,6 +309,7 @@ function App() {
                   <div className="saved-action">
                     <p className="eyebrow">Saved next action</p>
                     <h3 className="preserve-text" tabIndex={-1}>{action.description}</h3>
+                    {currentStep && currentStep.status !== "ready" && <StepStatus step={currentStep} />}
                     <p className="detail-label">Stop condition</p>
                     <p className="preserve-text">{action.stop_condition}</p>
                   </div>
@@ -312,6 +321,14 @@ function App() {
                   <p className={note ? "preserve-text" : "muted"}>{note?.text ?? "No resumption note saved."}</p>
                 </div>
                 {lastConfirmed && <p className="last-confirmed muted">Last confirmed update: <time dateTime={lastConfirmed}>{new Date(lastConfirmed).toLocaleString()}</time></p>}
+                <div className="flow-launch">
+                  <button id="project-flow" type="button" className="small secondary" disabled={!canOpenTools} aria-haspopup="dialog"
+                    aria-describedby="flow-summary" onClick={(event) => { setFlow({ objective: selected, launcher: event.currentTarget }); setNotice(""); }}>Project flow</button>
+                  <span className="muted" id="flow-summary">
+                    {workspace.flow.steps.filter((item) => item.objective_id === selected.id && item.position !== null).length} queued
+                    {" · "}{referenceCount} {referenceCount === 1 ? "reference" : "references"}
+                  </span>
+                </div>
                 <details className="objective-context">
                   <summary>Objective and criterion</summary>
                   <h3 className="preserve-text">{selected.title}</h3>
@@ -374,7 +391,8 @@ function App() {
                 <span className="draft-label">Unsaved draft</span>
               </div>
               {editor.kind === "objective" && <p className="muted">Project: {workspace.projects.find((item) => item.id === editor.project_id)?.title}</p>}
-              {editor.kind === "work" && <p className="muted">Objective: {selected?.title}</p>}
+              {editor.kind === "work" && <p className="muted">Objective: {workspace.objectives.find((item) => item.id === editor.objective_id)?.title}</p>}
+              {changedWork && <p role="alert" className="field-error">Saved work changed while you were editing. Copy any text you need before closing this draft and reviewing the current action.</p>}
               <form onSubmit={(event) => void submit(event)} noValidate>
                 {editor.kind === "project" && (
                   <TextField id="project-title" label="Project name" value={editor.title} limit={120}
@@ -407,7 +425,7 @@ function App() {
                 )}
                 {!preview && errorNotice}
                 <div className="button-row">
-                  <button type="submit">{busy ? "Saving..." : editor.kind === "work" ? "Save next action and note" : `Save ${editor.kind}`}</button>
+                  <button type="submit" disabled={!!changedWork}>{busy ? "Saving..." : editor.kind === "work" ? "Save next action and note" : `Save ${editor.kind}`}</button>
                   <button type="button" className="secondary" onClick={() => protectedAction(
                     "Closing the editor will discard this unsaved draft.",
                     () => { setEditor(null); setError(null); },
@@ -450,7 +468,7 @@ function App() {
             <caption>Record counts</caption>
             <thead><tr><th scope="col">Records</th><th scope="col">Local</th><th scope="col">Incoming</th></tr></thead>
             <tbody>
-              {(["projects", "objectives", "actions", "notes", "criteria", "evidence", "snapshots", "acceptances", "corrections", "grants", "ledger", "commands", "wallet_bc", "schedule_epochs", "study_manifests", "opportunities", "assignments", "outcome_events", "exposures", "burdens", "reflections", "world_commands", "world_spends", "world_buildings", "world_reserved_bc", "world_spent_bc", "world_funded_sites", "world_endings", "objective_planning", "checkpoints", "checkpoint_commands", "captures", "capture_commands"] as const).map((key) => (
+              {(["projects", "objectives", "actions", "notes", "criteria", "evidence", "snapshots", "acceptances", "corrections", "grants", "ledger", "commands", "wallet_bc", "schedule_epochs", "study_manifests", "opportunities", "assignments", "outcome_events", "exposures", "burdens", "reflections", "world_commands", "world_spends", "world_buildings", "world_reserved_bc", "world_spent_bc", "world_funded_sites", "world_endings", "objective_planning", "checkpoints", "checkpoint_commands", "captures", "capture_commands", "flow_steps", "flow_references"] as const).map((key) => (
                 <tr key={key}>
                   <th scope="row">{key === "wallet_bc" ? "Build Credits" : (key[0].toUpperCase() + key.slice(1)).replace(/_/g, " ")}</th>
                   <td>{preview.current_counts[key]}</td><td>{preview.incoming_counts[key]}</td>
@@ -483,6 +501,7 @@ function App() {
         </Modal>
       )}
     </main>
+    {flow && workspace && <FlowDialog {...flow} workspace={workspace} busy={busy} run={perform} onWorkspace={adopt} onClose={() => setFlow(null)} />}
     {inbox && workspace && <CaptureDialog {...inbox} workspace={workspace} busy={busy} run={perform} onWorkspace={adopt}
       onClose={() => setInbox(null)}
       onSaved={() => { setInbox(null); setNotice("Capture saved on this device."); }}

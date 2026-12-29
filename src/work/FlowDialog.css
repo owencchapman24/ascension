@@ -1,0 +1,17 @@
+.flow-launch, .flow-content .button-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.flow-launch { margin-top: 16px; gap: 12px; font-size: .875rem; }
+.flow-toolbar { margin-bottom: 18px; }
+.flow-content > h3 { margin: 18px 0 4px; }
+.flow-current { background: #edf6f1; border-left: 4px solid #387468; padding: 16px; overflow-wrap: anywhere; }
+.flow-current h3 { display: inline; margin-right: 10px; }
+.flow-content .muted { font-size: .9rem; }
+.flow-queue, .flow-references { margin: 0 0 12px; padding-left: 24px; }
+.flow-queue li, .flow-references li { border-top: 1px solid #dbe4e0; padding: 16px 0; overflow-wrap: anywhere; }
+.flow-content [tabindex="-1"]:focus-visible { outline: 3px solid #1d7189; outline-offset: 3px; }
+.flow-status { display: inline-block; padding: 1px 8px; font-size: .825rem; font-weight: 600; color: #215e58; background: #dfede6; border-radius: 5px; }
+.flow-blocked { background: #fff1bf; color: #685018; }
+.flow-done { background: #e4ebf5; color: #364f68; }
+.flow-content .preserve-text, .saved-action .flow-blocked-reason { margin: 6px 0 10px; }
+.saved-action .flow-status { margin-bottom: 8px; }
+.flow-blocked-reason { color: #685018; }
+.flow-content button:disabled { cursor: default; }

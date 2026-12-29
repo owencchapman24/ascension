@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { dropEmptyFlow } from './native-flow.mjs';
 
 // Recreate the older schema only in a closed, disposable migration fixture.
 // Refuse to strip an inbox containing any actual history.
 export function dropEmptyInbox(db) {
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 7);
+  dropEmptyFlow(db);
   for (const table of ['capture_commands', 'captures']) {
     assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n, 0);
   }
@@ -40,7 +41,7 @@ async function verifyUpgrade(h, before) {
   } finally { copy.close(); }
   assert.equal((await workspace()).generation, generation);
   assert.deepEqual(await exportFile('inbox-after-migration.json'), before);
-  checks.push('Installed v6 to v7 upgrade preserves the populated workspace and generation, saves a readable v6 backup and creates no captures');
+  checks.push('Installed v6 to v8 upgrade preserves the populated workspace and generation, saves a readable v6 backup and creates no captures');
 }
 
 const shortcut = h => h.key(' ', 'Space', 32, 10); // Ctrl + Shift + Space
@@ -232,8 +233,8 @@ export async function verifyInbox(h, before, timed) {
   await h.launch();
   await verifyInboxReplay(h);
 
-  const full = await exportFile('daily-complete.json');
-  assert.equal(full.schema_version, 6);
+  const full = await exportFile('daily-before-flow.json');
+  assert.equal(full.schema_version, 7);
   assert.deepEqual(full.inbox, promoted.inbox);
   // Removing only the explicitly allowed records from this copy must leave
   // every pre-existing Work, progress, study, and world record unchanged.
@@ -259,6 +260,7 @@ export async function verifyInbox(h, before, timed) {
   const legacyPath = path.join(root, 'inbox-unsafe-v5.json');
   const legacy = { ...before, schema_version: 5 };
   delete legacy.inbox;
+  delete legacy.flow;
   await writeFile(legacyPath, JSON.stringify(legacy));
   const beforeUnsafe = await workspace();
   await clickButton('Import records');

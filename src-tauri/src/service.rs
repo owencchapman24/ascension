@@ -250,6 +250,16 @@ impl WorkspaceService {
             })
     }
 
+    pub fn change_flow(
+        &mut self,
+        input: crate::flow::ChangeFlowInput,
+    ) -> Result<Workspace, CommandError> {
+        self.repository
+            .change(&input.expected_generation.clone(), |workspace| {
+                crate::flow::change(workspace, input)
+            })
+    }
+
     pub fn create_capture(
         &mut self,
         input: inbox::CreateCaptureInput,
@@ -442,8 +452,10 @@ impl WorkspaceService {
                 "Legacy v4: complete reward, study and River Reach history is preserved; objectives initialize active in stable ID order and checkpoints initialize empty. Older files cannot replace changed objective organization or checkpoint history.".into()
             } else if source_schema == 5 {
                 "Legacy v5 includes daily Work and checkpoint history. The inbox starts empty. Older files cannot replace existing captures.".into()
+            } else if source_schema == 6 {
+                "Legacy v6 includes the inbox and saved actions. Project Flow starts empty. Older files cannot replace saved steps or references.".into()
             } else {
-                "Complete replacement includes captures, links, promotions and replay identities, objective lifecycle and priority, factual checkpoints, Work, reward history, schedule epochs, frozen study protocols, assignments, outcomes and corrections, exposures, burden, reflections, construction preferences, and all River Reach construction, reservations, spending, layouts, command history, and Chronicle. History absent from this file will be removed. A complete recovery backup is saved first.".into()
+                "Complete replacement includes queued actions, step status, references, captures, links, promotions and replay identities, objective lifecycle and priority, factual checkpoints, Work, reward history, schedule epochs, frozen study protocols, assignments, outcomes and corrections, exposures, burden, reflections, construction preferences, and all River Reach construction, reservations, spending, layouts, command history, and Chronicle. History absent from this file will be removed. A complete recovery backup is saved first.".into()
             },
         })
     }

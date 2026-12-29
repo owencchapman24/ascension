@@ -2,6 +2,7 @@ pub mod backup;
 mod commands;
 pub mod daily;
 pub mod domain;
+pub mod flow;
 pub mod inbox;
 pub mod progress;
 mod restore_diagnostics;
@@ -38,6 +39,7 @@ pub fn run() {
             commands::set_objective_status,
             commands::reorder_objectives,
             commands::record_checkpoint,
+            commands::change_flow,
             commands::create_capture,
             commands::update_capture,
             commands::promote_capture,

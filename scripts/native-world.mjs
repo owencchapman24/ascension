@@ -366,7 +366,7 @@ export async function verifyWorld(h) {
   checks.push('Installed factual correction retains credit, investment and Chronicle; H1 shows 24 cumulative issued units with zero available BC; keyboard layout controls/dialog focus work; actual narrow native window has no horizontal overflow');
 
   const complete = await measured('complete_export', () => exportFile('world-complete.json'));
-  const unsafe = { ...complete, schema_version: 3 }; delete unsafe.world; delete unsafe.daily; delete unsafe.inbox;
+  const unsafe = { ...complete, schema_version: 3 }; delete unsafe.world; delete unsafe.daily; delete unsafe.inbox; delete unsafe.flow;
   const unsafePath = path.join(root, 'world-unsafe-stage3c.json');
   await writeFile(unsafePath, JSON.stringify(unsafe));
   const beforeUnsafe = await workspace();

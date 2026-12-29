@@ -18,6 +18,37 @@ export interface Workspace {
   world: WorldState;
   daily: DailyState;
   inbox: { captures: Capture[]; commands: CaptureCommand[] };
+  flow: { steps: FlowStep[]; references: FlowReference[] };
+}
+export type FlowStatus = "ready" | "blocked" | "done";
+interface StepMetadata extends RecordMetadata {
+  objective_id: string;
+  status: FlowStatus;
+  blocked_reason: string | null;
+}
+export interface QueuedStep extends StepMetadata {
+  current_action_id: null;
+  position: number;
+  description: string;
+  stop_condition: string;
+}
+// The current step only records status. Work owns its text and stopping point.
+export type FlowStep = QueuedStep | (StepMetadata & {
+  current_action_id: string; position: null; description: null; stop_condition: null;
+});
+export interface FlowReference extends RecordMetadata { objective_id: string; label: string; location: string }
+export type FlowChange =
+  | { kind: "add_step"; description: string; stop_condition: string }
+  | { kind: "edit_step"; step_id: string; description: string; stop_condition: string }
+  | { kind: "set_status"; step_id: string | null; status: FlowStatus; blocked_reason: string | null }
+  | { kind: "reorder"; step_ids: string[] }
+  | { kind: "make_current"; step_id: string }
+  | { kind: "add_reference"; label: string; location: string }
+  | { kind: "edit_reference"; reference_id: string; label: string; location: string }
+  | { kind: "remove_reference"; reference_id: string };
+export interface ChangeFlowInput extends GenerationInput {
+  objective_id: string;
+  change: FlowChange;
 }
 export interface Capture extends RecordMetadata {
   create_command_id: string;
@@ -102,7 +133,7 @@ export interface ProgressState {
   grants: RewardGrant[]; ledger: LedgerEntry[]; audit: AuditEvent[]; commands: CommittedCommand[]; wallet_bc: number;
 }
 export interface SettlementResult { acceptance_id: string; grant_id: string | null; issued_bc: number; balance_bc: number; retained_reward: boolean }
-export interface RecordCounts { projects: number; objectives: number; actions: number; notes: number; criteria: number; evidence: number; snapshots: number; acceptances: number; corrections: number; grants: number; ledger: number; commands: number; wallet_bc: number; opportunities: number; assignments: number; outcome_events: number; study_manifests: number; schedule_epochs: number; exposures: number; burdens: number; reflections: number; world_commands: number; world_spends: number; world_buildings: number; world_reserved_bc: number; world_spent_bc: number; world_funded_sites: number; world_endings: number; objective_planning: number; checkpoints: number; checkpoint_commands: number; captures: number; capture_commands: number }
+export interface RecordCounts { projects: number; objectives: number; actions: number; notes: number; criteria: number; evidence: number; snapshots: number; acceptances: number; corrections: number; grants: number; ledger: number; commands: number; wallet_bc: number; opportunities: number; assignments: number; outcome_events: number; study_manifests: number; schedule_epochs: number; exposures: number; burdens: number; reflections: number; world_commands: number; world_spends: number; world_buildings: number; world_reserved_bc: number; world_spent_bc: number; world_funded_sites: number; world_endings: number; objective_planning: number; checkpoints: number; checkpoint_commands: number; captures: number; capture_commands: number; flow_steps: number; flow_references: number }
 export interface ExportResult { file_name: string }
 export interface BackupStatus { state: "checking" | "idle" | "running" | "ready" | "warning"; latest_successful_day: string | null; snapshot_count: number; warning: string | null }
 export interface ImportPreview {
@@ -149,6 +180,7 @@ async function command<T>(name: string, input?: object): Promise<T> {
 }
 
 export const loadWorkspace = () => command<Workspace>("load_workspace");
+export const changeFlow = (input: ChangeFlowInput) => command<Workspace>("change_flow", input);
 export const createCapture = (input: CreateCaptureInput) => command<CaptureResult>("create_capture", input);
 export const updateCapture = (input: UpdateCaptureInput) => command<CaptureResult>("update_capture", input);
 export const promoteCapture = (input: PromoteCaptureInput) => command<CaptureResult>("promote_capture", input);

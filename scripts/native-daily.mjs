@@ -4,6 +4,7 @@ import { readFile, writeFile, readdir, rename, mkdir, unlink } from 'node:fs/pro
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { dropEmptyInbox, verifyInbox, verifyInboxReplay, verifyFirstCapture } from './native-inbox.mjs';
+import { verifyFlow } from './native-flow.mjs';
 
 export async function verifyDaily(h) {
   const { evaluate, clientSend, clickButton, typeAt, workspace, until, notice, root,
@@ -30,8 +31,7 @@ export async function verifyDaily(h) {
   function authority(value) { return {progress:value.progress,world:value.world}; }
   async function exactExport(expected,name) { assert.deepEqual(await exportFile(name),expected); }
   async function importFile(file) {
-    await clickButton('Import records');nativeDialog('Preview an Ascension export','Select',file);
-    await until(()=>evaluate("document.querySelector('[role=dialog]')?.getAttribute('aria-label')==='Review import'"),'daily import preview');
+    await h.previewFile(file, await workspace(), full);
     await clickButton('Replace local records');await until(()=>evaluate("!document.querySelector('[role=dialog]')"),'daily import confirmed');await ready();
   }
   const profile = path.join(root,'profile');
@@ -147,7 +147,7 @@ export async function verifyDaily(h) {
   checks.push('Installed Work stays first at normal and narrow window sizes without horizontal overflow; checkpoint/support are keyboard operable; checkpoint flow exercised with reduced-motion preference enabled (no screen-reader audit claimed)');
 
   const beforeInbox=await exportFile('daily-before-inbox.json');
-  const unsafe={...beforeInbox,schema_version:4};delete unsafe.daily;delete unsafe.inbox;
+  const unsafe={...beforeInbox,schema_version:4};delete unsafe.daily;delete unsafe.inbox;delete unsafe.flow;
   const unsafePath=path.join(root,'daily-unsafe-v4.json');await writeFile(unsafePath,JSON.stringify(unsafe));
   const beforeUnsafe=await workspace();
   await clickButton('Import records');nativeDialog('Preview an Ascension export','Select',unsafePath);
@@ -155,9 +155,10 @@ export async function verifyDaily(h) {
   assert.deepEqual(await workspace(),beforeUnsafe);
   checks.push('Installed complete export includes exact objective order, checkpoint/correction/replay history and full authority; legacy v4 cannot erase Stage 4.5 history');
 
-  // Carry real captures and command receipts through all following restore,
-  // snapshot recovery, failed primary and optional restore-stress exercises.
-  const full = await verifyInbox(h, beforeInbox, timed);
+  // Use the installed UI to populate the Inbox and Project Flow. Carry both
+  // through every restore, recovery and optional restore-stress exercise.
+  const beforeFlow = await verifyInbox(h, beforeInbox, timed);
+  const full = await verifyFlow(h, beforeFlow, timed);
 
   // A distinct fresh disposable profile verifies setup-free ordinary planning and
   // failed protection independently of the already-completed daily snapshot.
@@ -208,12 +209,14 @@ export async function verifyDaily(h) {
   const preview=await invoke('preview_recovery');assert.equal(preview.incoming_counts.checkpoints,2);
   assert.equal(preview.incoming_counts.captures,full.inbox.captures.length);
   assert.equal(preview.incoming_counts.capture_commands,full.inbox.commands.length);
+  assert.equal(preview.incoming_counts.flow_steps,full.flow.steps.length);
+  assert.equal(preview.incoming_counts.flow_references,full.flow.references.length);
   await timed('snapshot_restore_ipc',()=>invoke('restore_import',{token:preview.token,expected_generation:preview.generation}));await refresh();
   await exactExport(full,'daily-snapshot-recovered.json');
   await closeApplication();await launch();await exactExport(full,'daily-snapshot-reopened.json');
   await verifyInboxReplay(h);
   assert.deepEqual((await workspace()).world,full.world);
-  checks.push('Complete installed SQLite recovery drill: verified daily snapshot reopened independently, same-day retry creates no new point, preview/confirmed recovery preserves exact organization/checkpoints/rewards/frozen studies/Chronicle and survives restart in a different disposable profile');
+  checks.push('Complete installed SQLite recovery drill preserves organization, checkpoints, Inbox, Project Flow, rewards, frozen studies and Chronicle across restart in a different disposable profile. The verified daily snapshot reopens independently and same-day retry creates no new point.');
 
   // Corrupt only this disposable primary. Recovery export must work without
   // reopening/replacing it, and the exported copy must preserve every identity.

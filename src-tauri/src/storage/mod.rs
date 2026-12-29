@@ -1,6 +1,6 @@
 pub(crate) mod json;
 use crate::domain::*;
-use crate::{daily, inbox, progress, study, world};
+use crate::{daily, flow, inbox, progress, study, world};
 use rusqlite::{Connection, MAIN_DB, OpenFlags, TransactionBehavior, params};
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
@@ -15,8 +15,11 @@ const STUDY_MIGRATION: &str = include_str!("../../migrations/004_study.sql");
 const WORLD_MIGRATION: &str = include_str!("../../migrations/005_world.sql");
 const DAILY_MIGRATION: &str = include_str!("../../migrations/006_daily.sql");
 const INBOX_MIGRATION: &str = include_str!("../../migrations/007_inbox.sql");
-pub(crate) const DB_SCHEMA_VERSION: u32 = 7;
+const FLOW_MIGRATION: &str = include_str!("../../migrations/008_flow.sql");
+pub(crate) const DB_SCHEMA_VERSION: u32 = 8;
 
+#[cfg(test)]
+mod flow_tests;
 #[cfg(test)]
 mod inbox_tests;
 
@@ -175,6 +178,10 @@ impl Repository {
             }
             if locked_version < 7 {
                 storage(transaction.execute_batch(INBOX_MIGRATION))?;
+                storage(transaction.pragma_update(None, "user_version", 7))?;
+            }
+            if locked_version < 8 {
+                storage(transaction.execute_batch(FLOW_MIGRATION))?;
                 storage(transaction.pragma_update(None, "user_version", DB_SCHEMA_VERSION))?;
             }
             read_workspace(&transaction)?;
@@ -270,7 +277,7 @@ impl Repository {
         )?;
         let result = change(&transaction)?;
         // Check the proposed state once and preserve actionable capacity errors.
-        let workspace = read_workspace_rows(&transaction, inbox::read(&transaction)?)?;
+        let workspace = read_workspace_rows(&transaction, DB_SCHEMA_VERSION)?;
         validate_records(&RecordSet::from(&workspace))?;
         storage(transaction.commit())?;
         if self.connection.total_changes() != before_changes {
@@ -420,34 +427,41 @@ fn write_restore_backup(workspace: &Workspace, backup_dir: &Path) -> Result<(), 
 }
 
 pub(crate) fn read_workspace(connection: &Connection) -> Result<Workspace, CommandError> {
-    let workspace = read_workspace_rows(connection, inbox::read(connection)?)?;
+    let workspace = read_workspace_rows(connection, DB_SCHEMA_VERSION)?;
     validate_records(&RecordSet::from(&workspace)).map_err(|_| CommandError::storage())?;
     Ok(workspace)
 }
 
-/// Read a Stage 4.5 snapshot without migrating it or advertising it as a
-/// complete capture backup. The v5 source version preserves restore guards.
-pub(crate) fn read_v6_snapshot(connection: &Connection) -> Result<RecordSet, CommandError> {
-    let has_inbox: bool = storage(connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name IN ('captures','capture_commands'))",
-        [],
-        |row| row.get(0),
-    ))?;
-    if has_inbox {
+/// Older daily snapshots keep their original interchange version so a
+/// recovery preview cannot present missing collections as empty ones.
+pub(crate) fn read_legacy_snapshot(
+    connection: &Connection,
+    version: u32,
+) -> Result<RecordSet, CommandError> {
+    if !matches!(version, 6 | 7) {
         return Err(CommandError::storage());
     }
-    let workspace = read_workspace_rows(connection, inbox::InboxState::default())?;
+    let has_newer_tables: bool = storage(connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name IN ('flow_steps','flow_references','flow_action_owner')
+          OR (?1=6 AND name IN ('captures','capture_commands')))",
+        [version],
+        |row| row.get(0),
+    ))?;
+    if has_newer_tables {
+        return Err(CommandError::storage());
+    }
+    let workspace = read_workspace_rows(connection, version)?;
     let mut records = RecordSet::from(&workspace);
-    records.schema_version = 5;
-    records.inbox = None;
+    records.schema_version = if version == 6 { 5 } else { 6 };
+    if version == 6 {
+        records.inbox = None;
+    }
+    records.flow = None;
     validate_records(&records)?;
     Ok(records)
 }
 
-fn read_workspace_rows(
-    connection: &Connection,
-    inbox: inbox::InboxState,
-) -> Result<Workspace, CommandError> {
+fn read_workspace_rows(connection: &Connection, version: u32) -> Result<Workspace, CommandError> {
     let (generation, selected_objective_id): (String, Option<String>) =
         storage(connection.query_row(
             "SELECT generation,selected_objective_id FROM workspace_state WHERE singleton=1",
@@ -527,7 +541,16 @@ fn read_workspace_rows(
         study: study::read(connection)?,
         world: world::read(connection)?,
         daily: daily::read(connection)?,
-        inbox,
+        inbox: if version >= 7 {
+            inbox::read(connection)?
+        } else {
+            inbox::InboxState::default()
+        },
+        flow: if version >= 8 {
+            flow::read(connection)?
+        } else {
+            flow::FlowState::default()
+        },
     };
     valid_id(&workspace.generation).map_err(|_| CommandError::storage())?;
     Ok(workspace)
@@ -646,6 +669,9 @@ pub(crate) fn apply_workspace_changes(
             }
         }
     }
+    if before.flow != after.flow {
+        flow::sync(connection, &before.flow, &after.flow)?;
+    }
     // A selection-only change reaches just this statement; no record is touched.
     storage(connection.execute(
         "UPDATE workspace_state SET generation=?1,selected_objective_id=?2 WHERE singleton=1",
@@ -669,6 +695,8 @@ fn replace_workspace_for_restore(
     workspace: &Workspace,
 ) -> Result<(), CommandError> {
     use crate::restore_diagnostics as diagnostic;
+    diagnostic::phase("clear_flow");
+    flow::clear(connection)?;
     diagnostic::phase("clear_inbox");
     inbox::clear(connection)?;
     diagnostic::phase("clear_daily");
@@ -749,6 +777,8 @@ fn replace_workspace_for_restore(
     daily::restore(connection, &workspace.daily)?;
     diagnostic::phase("restore_inbox");
     inbox::restore(connection, &workspace.inbox)?;
+    diagnostic::phase("restore_flow");
+    flow::restore(connection, &workspace.flow)?;
     diagnostic::phase("update_workspace_state");
     storage(connection.execute(
         "UPDATE workspace_state SET generation=?1,selected_objective_id=?2 WHERE singleton=1",

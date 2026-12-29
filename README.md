@@ -2,6 +2,8 @@
 
 Ascension is a Windows-first, local-first workspace for resuming a concrete next action. [Stage 3b](docs/specs/STAGE_3B.md) adds prospective criteria, evidence, local acceptance, corrections, and fictional Build Credits. [Stage 3c](docs/specs/STAGE_3C.md) adds optional work opportunities, personal-study infrastructure, and a fixed restoration scene. [Stage 4](docs/specs/STAGE_4.md) adds River Reach, one optional strategy chapter of The Beacon Commonwealth. It requires no AI, account, or network service.
 
+[Stage 4.6B](docs/specs/STAGE_4_6B.md) adds Project Flow for planning the steps after the current action. See the [Stage 4.6B verification notes](docs/implementation/STAGE_4_6B_VERIFICATION.md).
+
 [Stage 4.6A](docs/specs/STAGE_4_6A.md) adds Quick Capture and Inbox to the [Stage 4.5](docs/specs/STAGE_4_5.md) daily Work and recovery tools. See the [Stage 4.6A verification notes](docs/implementation/STAGE_4_6A_VERIFICATION.md) and the earlier [Stage 4.5 verification log](docs/implementation/STAGE_4_5_VERIFICATION.md).
 
 The Work view keeps the next action and resumption note primary. Progress review, opportunity tracking, and World are optional. No timer, task click, or game action demonstrates accomplishment. There is no external verification runner, cloud sync, telemetry, payment, or automatic ingestion.
@@ -19,9 +21,10 @@ The accepted stack is React + TypeScript + Vite, a Tauri 2 desktop shell, and pr
 - [ADR-0006: River Reach capacity and spending](docs/decisions/ADR-0006-river-reach-economy.md)
 - [ADR-0007: daily Work and recovery](docs/decisions/ADR-0007-daily-work-and-recovery.md)
 - [ADR-0008: durable captures and explicit promotion](docs/decisions/ADR-0008-capture-and-promotion.md)
+- [ADR-0009 — one current action and an ordered queue](docs/decisions/ADR-0009-project-flow.md)
 - [Record, command, and interchange contracts](contracts/README.md)
 
-The [contract](contracts/README.md) describes database migration v7, complete interchange v6 and compatibility with v1–v5 files.
+The [contract](contracts/README.md) describes database migration v8, complete interchange v7 and compatibility with v1–v6 files.
 
 ## Save a thought
 
@@ -38,7 +41,11 @@ Open **Inbox** to search, edit, mark done, reopen, archive or restore a capture.
 3. Reopen the app to load the saved selection, action, and note from SQLite. The Work view puts the action and note first; the objective and criterion can be expanded below them.
 4. Edit the saved records as needed. Failed saves keep the draft and the previously saved state visible. Switching away from an unsaved draft requires an explicit discard choice.
 
-Each objective has at most one action and one note. Clearing a note removes that optional record; adding a note later creates a new identity. No click or timer marks an objective accomplished.
+Each objective has at most one current action and one resumption note. Clearing a note removes that optional record. Adding a note later creates a new identity. No click or timer marks an objective accomplished.
+
+For a focused objective, choose **Project flow**. **Add step** saves an action and a stop condition for later. Use **Move up** or **Move down** to put the steps in the order you want. You can **Block** a step with a reason, **Mark done**, **Unblock** or **Reopen**. These choices leave the current action in place. **Make current** asks you to confirm the switch. The previous action takes that step's queue position with its status intact. Your resumption note stays with the objective.
+
+Use **Add reference** to save a label and a location such as a page number, file path or URL. Ascension shows the text without visiting the link or reading the file. Removing a reference leaves its source untouched.
 
 **Manage objectives and priority** provides explicit ordering, focus, pause, archive, and restoration. Archiving is organization, independent of factual completion; it preserves all history and credits. If the focused objective becomes inactive, Work shows the next active priority, or a clear invitation to restore/create one when none remain. **Resume work** is optional intent only. **Save where I stopped** saves a short factual checkpoint together with the next action and resumption note. Corrections append to history; checkpoints and references do not accept work or award credit.
 
@@ -131,14 +138,14 @@ Use **Export records** to save a complete portable JSON copy of committed work a
 
 **Import records** opens and validates a file, then displays local and incoming record counts. **Replace local records** is a separate confirmation: the incoming record set replaces the local set, including removal of records absent from the file. The app creates a synchronized `before-restore-<UUID>.json` backup first. If the backup or replacement fails, the existing workspace remains intact. Reimporting equivalent records is a no-op, preserving identities and revisions. Invalid JSON, duplicate identities, broken references, and unsupported schema versions are rejected before replacement.
 
-Pre-restore backups use complete v6 JSON. They include captures and command history, objective organization, checkpoints, frozen studies, River Reach accounting and the Chronicle. Older formats cannot erase history they cannot represent. In particular, v1–v5 cannot replace a workspace containing captures. Older database v6 daily snapshots remain readable as v5 JSON with the same protection. Database upgrades create verified `before-migration-<UUID>.sqlite3` snapshots. These SQLite files are separate from JSON imports.
+Pre-restore backups use complete v7 JSON. They include Project Flow, captures and command history, objective organization, checkpoints, frozen studies, River Reach accounting and the Chronicle. Files through v6 cannot erase Project Flow records. Files through v5 cannot erase captures. Earlier daily snapshots from database v6 and v7 remain readable as v5 and v6 JSON respectively. Database upgrades create verified `before-migration-<UUID>.sqlite3` snapshots. These SQLite files are separate from JSON imports.
 
 Automatic recovery creates at most one coherent snapshot after changed data on each local day of use. It retains the seven newest daily points plus one point in each of three newest represented months. Migration and pre-restore copies are never automatically pruned. The recovery panel shows the latest verified date and any nonblocking warning. A backup failure does not undo a successful save. **Preview recovery** uses the same explicit replacement confirmation; **Export recovery copy** writes the latest verified snapshot as portable JSON and also works from a storage-error screen. No database is automatically replaced. Backups contain entered work and evidence; keep them private. Save **Export records** to a user-chosen external/off-device location for protection against device loss: snapshots on the same device cannot provide that protection.
 
-Modern imports and saved workspaces are bounded to 12 MiB and 12,500 records across all histories, including captures and receipts. Formats v1–v4 retain their 10-MiB/10,000-record limits; the modern headroom accommodates the added migration metadata. Field limits are listed in the [contract](contracts/README.md). Legacy [synthetic sample](contracts/fixtures/sample-v1.json) and [empty](contracts/fixtures/empty-v1.json) fixtures remain for compatibility testing. Confirmed modern replacement can intentionally replace complete history, with a recovery backup; it is not a merge.
+Modern imports and saved workspaces are bounded to 12 MiB and 12,500 records across all histories, including steps, references, captures and receipts. Formats v1–v4 retain their 10-MiB/10,000-record limits; the modern headroom accommodates the added migration metadata. Field limits are listed in the [contract](contracts/README.md). Legacy [synthetic sample](contracts/fixtures/sample-v1.json) and [empty](contracts/fixtures/empty-v1.json) fixtures remain for compatibility testing. Confirmed modern replacement can intentionally replace complete history, with a recovery backup; it is not a merge.
 
 ## Repository safety and contribution scope
 
-Follow [AGENTS.md](AGENTS.md). Use synthetic records in fixtures and diagnostics. Keep personal work, credentials, database files, runtime backups, installer output, and private exports out of Git. The [CI setup](docs/implementation/CI_SETUP.md) defines read-only pull-request checks for the frontend and Windows Rust suites; installed Windows verification remains a separate local gate. There is no release automation, and local build commands do not push or publish anything. Product scope expansion beyond Stage 4.6A requires separate owner authorization.
+Follow [AGENTS.md](AGENTS.md). Use synthetic records in fixtures and diagnostics. Keep personal work, credentials, database files, runtime backups, installer output, and private exports out of Git. The [CI setup](docs/implementation/CI_SETUP.md) defines read-only pull-request checks for the frontend and Windows Rust suites; installed Windows verification remains a separate local gate. There is no release automation, and local build commands do not push or publish anything. Product scope expansion beyond Stage 4.6B requires separate owner authorization.
 
 Restore replaces the workspace. Archiving hides work and factual correction preserves earlier accounts. See the [release and recovery guidance](docs/implementation/RELEASE_AND_RECOVERY.md) before any normal-profile upgrade.

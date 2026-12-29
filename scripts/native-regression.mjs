@@ -113,10 +113,10 @@ function portableStudy(value) {
   assert.equal(study.manifests.length, 0, 'Use complete exports for study-history comparisons');
   return study;
 }
-const recordSet = value => ({ format: 'ascension-records', schema_version: 6,
+const recordSet = value => ({ format: 'ascension-records', schema_version: 7,
   selected_objective_id: value.selected_objective_id,
   ...Object.fromEntries(['projects', 'objectives', 'actions', 'notes'].map(key => [key, [...value[key]].sort((a, b) => a.id.localeCompare(b.id))])),
-  progress: value.progress, study: portableStudy(value.study), world: value.world, daily: value.daily, inbox: value.inbox });
+  progress: value.progress, study: portableStudy(value.study), world: value.world, daily: value.daily, inbox: value.inbox, flow: value.flow });
 const counts = value => [...['projects', 'objectives', 'actions', 'notes'].map(key => value[key].length),
   ...['criteria', 'evidence', 'snapshots', 'acceptances', 'corrections', 'grants', 'ledger', 'commands'].map(key => value.progress[key].length), value.progress.wallet_bc,
   ...['epochs','manifests','opportunities','assignments','outcomes','exposures','burdens','reflections'].map(key=>value.study[key].length),
@@ -124,7 +124,7 @@ const counts = value => [...['projects', 'objectives', 'actions', 'notes'].map(k
   value.world.chapter?.queue?.reserved_bc ?? 0, value.world.spending.reduce((sum,row)=>sum+row.amount_bc,0),
   value.world.chapter?.funded_site_count ?? 0, value.world.chapter?.completion ? 1 : 0,
   value.daily.objectives.length, value.daily.checkpoints.length, value.daily.commands.length,
-  value.inbox.captures.length, value.inbox.commands.length];
+  value.inbox.captures.length, value.inbox.commands.length, value.flow.steps.length, value.flow.references.length];
 const emptyProgress = () => ({registry_revision:0,parents:[],slots:[],criteria:[],evidence:[],validators:[],snapshots:[],acceptances:[],corrections:[],grants:[],ledger:[],audit:[],commands:[],wallet_bc:0});
 const backupsRoot = path.join(root, 'profile', 'backups');
 async function backups() {
