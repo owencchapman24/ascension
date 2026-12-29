@@ -1,4 +1,5 @@
 //! Additive organization must preserve every valid Stage 4 capacity boundary.
+use ascension_lib::flow::{ChangeFlowInput, FlowChange};
 use ascension_lib::inbox::CreateCaptureInput;
 use ascension_lib::{domain::*, service::WorkspaceService};
 use rusqlite::Connection;
@@ -47,7 +48,7 @@ fn legacy_seed(count: usize, notes: bool) -> Vec<u8> {
 
 fn downgrade_to_stage4_database(path: &Path) {
     let database = Connection::open(path).unwrap();
-    database.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE capture_commands; DROP TABLE captures; DROP TABLE checkpoint_commands; DROP TABLE work_checkpoints; DROP TABLE objective_planning; PRAGMA user_version=5;").unwrap();
+    database.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE flow_steps; DROP TABLE flow_references; DROP INDEX flow_action_owner; DROP TABLE capture_commands; DROP TABLE captures; DROP TABLE checkpoint_commands; DROP TABLE work_checkpoints; DROP TABLE objective_planning; PRAGMA user_version=5;").unwrap();
 }
 
 #[test]
@@ -62,6 +63,7 @@ fn maximum_stage4_objective_count_migrates_and_modern_record_cap_remains_bounded
     legacy.schema_version = 4;
     legacy.daily = None;
     legacy.inbox = None;
+    legacy.flow = None;
     assert_eq!(
         legacy.projects.len()
             + legacy.objectives.len()
@@ -108,6 +110,7 @@ fn maximum_stage4_objective_count_migrates_and_modern_record_cap_remains_bounded
     let mut stage_4_5 = modern.clone();
     stage_4_5.schema_version = 5;
     stage_4_5.inbox = None;
+    stage_4_5.flow = None;
     reopened
         .preview_import(
             &serde_json::to_vec_pretty(&stage_4_5).unwrap(),
@@ -143,6 +146,32 @@ fn maximum_stage4_objective_count_migrates_and_modern_record_cap_remains_bounded
         "invalid_input"
     );
     assert_eq!(reopened.load_workspace().unwrap(), saved);
+    // A single reference fits the final slot. A queued step must not.
+    let objective_id = saved.selected_objective_id.clone().unwrap();
+    let full = reopened
+        .change_flow(ChangeFlowInput {
+            expected_generation: saved.generation,
+            objective_id: objective_id.clone(),
+            change: FlowChange::AddReference {
+                label: "Example".into(),
+                location: "Section 4".into(),
+            },
+        })
+        .unwrap();
+    assert_eq!(full.flow.references.len(), 1);
+    let error = reopened
+        .change_flow(ChangeFlowInput {
+            expected_generation: full.generation.clone(),
+            objective_id,
+            change: FlowChange::AddStep {
+                description: "Review section 4".into(),
+                stop_condition: "Read every paragraph".into(),
+            },
+        })
+        .unwrap_err();
+    assert_eq!(error.code, "invalid_input");
+    assert!(error.message.contains("12,500"));
+    assert_eq!(reopened.load_workspace().unwrap(), full);
 }
 
 #[test]
@@ -156,6 +185,7 @@ fn near_ten_mib_stage4_payload_migrates_without_losing_notes_or_portability() {
     legacy.schema_version = 4;
     legacy.daily = None;
     legacy.inbox = None;
+    legacy.flow = None;
     let target = LEGACY_MAX_IMPORT_BYTES - 16;
     let mut remaining = target - serde_json::to_vec_pretty(&legacy).unwrap().len();
     for note in &mut legacy.notes {

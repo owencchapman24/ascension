@@ -692,6 +692,7 @@ fn older_exports_cannot_erase_study_history() {
     old.as_object_mut().unwrap().remove("world");
     old.as_object_mut().unwrap().remove("daily");
     old.as_object_mut().unwrap().remove("inbox");
+    old.as_object_mut().unwrap().remove("flow");
     let old = serde_json::to_vec(&old).unwrap();
     f.plan(300, None);
     let before = f.ws();
@@ -713,6 +714,7 @@ fn legacy_v2_initializes_empty_study_state_in_compatible_workspace() {
     value.as_object_mut().unwrap().remove("world");
     value.as_object_mut().unwrap().remove("daily");
     value.as_object_mut().unwrap().remove("inbox");
+    value.as_object_mut().unwrap().remove("flow");
     let d = tempfile::tempdir().unwrap();
     let mut service =
         WorkspaceService::open(&d.path().join("db"), &d.path().join("backups")).unwrap();
@@ -821,6 +823,8 @@ fn populated_v3_migration_is_additive_and_creates_coherent_backup() {
     let c = Connection::open(&f.db).unwrap();
     c.pragma_update(None, "foreign_keys", "OFF").unwrap();
     for table in [
+        "flow_steps",
+        "flow_references",
         "capture_commands",
         "captures",
         "checkpoint_commands",
@@ -842,6 +846,7 @@ fn populated_v3_migration_is_additive_and_creates_coherent_backup() {
     ] {
         c.execute(&format!("DROP TABLE {table}"), []).unwrap();
     }
+    c.execute_batch("DROP INDEX flow_action_owner").unwrap();
     c.pragma_update(None, "user_version", 3).unwrap();
     drop(c);
     let reopened = WorkspaceService::open(&f.db, &f.backups).unwrap();

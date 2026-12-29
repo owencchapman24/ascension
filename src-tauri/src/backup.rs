@@ -1,6 +1,6 @@
 //! Private, coherent daily recovery. Filesystem work never holds the app's service lock.
 use crate::domain::{CommandError, RecordSet, encoded_records, new_id, now, valid_id};
-use crate::storage::{DB_SCHEMA_VERSION, read_v6_snapshot, read_workspace};
+use crate::storage::{DB_SCHEMA_VERSION, read_legacy_snapshot, read_workspace};
 use chrono::{Datelike, Local, NaiveDate};
 use rusqlite::{
     Connection, OpenFlags,
@@ -426,7 +426,7 @@ fn inspect_snapshot(path: &Path, day: NaiveDate) -> Result<(Snapshot, RecordSet)
         .map_err(|_| backup_error())?;
     #[cfg(test)]
     test_gate::inventory_reader_pinned();
-    if version != DB_SCHEMA_VERSION && version != 6 {
+    if !matches!(version, 6 | 7 | DB_SCHEMA_VERSION) {
         return Err(backup_error());
     }
     let check: String = transaction
@@ -444,8 +444,8 @@ fn inspect_snapshot(path: &Path, day: NaiveDate) -> Result<(Snapshot, RecordSet)
     if recorded_day != day {
         return Err(backup_error());
     }
-    let records = if version == 6 {
-        read_v6_snapshot(&transaction).map_err(|_| backup_error())?
+    let records = if version < DB_SCHEMA_VERSION {
+        read_legacy_snapshot(&transaction, version).map_err(|_| backup_error())?
     } else {
         RecordSet::from(&read_workspace(&transaction).map_err(|_| backup_error())?)
     };

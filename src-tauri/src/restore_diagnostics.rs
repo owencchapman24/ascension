@@ -303,6 +303,8 @@ pub(crate) fn table_operation(action: &'static str, table: &str) {
         "checkpoint_commands" => "checkpoint_commands",
         "captures" => "captures",
         "capture_commands" => "capture_commands",
+        "flow_steps" => "flow_steps",
+        "flow_references" => "flow_references",
         _ => "other_table",
     };
     change(|attempt| {

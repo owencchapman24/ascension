@@ -98,13 +98,16 @@ pub struct Workspace {
     pub world: crate::world::WorldState,
     pub daily: crate::daily::DailyState,
     pub inbox: crate::inbox::InboxState,
+    pub flow: crate::flow::FlowState,
 }
 
 impl Workspace {
     /// Preview and the locked replacement transaction must enforce the same
     /// restrictions. Use the original envelope version, before upgrading it.
     pub(crate) fn ensure_can_restore(&self, source_schema: u32) -> Result<(), CommandError> {
-        let message = if source_schema < 6 && self.inbox.record_count() > 0 {
+        let message = if source_schema < 7 && self.flow.record_count() > 0 {
+            "An older export cannot replace Project Flow actions or references. Choose a complete Stage 4.6B export."
+        } else if source_schema < 6 && self.inbox.record_count() > 0 {
             "An older export cannot replace capture history. Choose a complete Stage 4.6A export."
         } else if source_schema < 4 && self.world.has_history() {
             "An older export cannot replace River Reach history or its accounting. Choose a complete Stage 4 export."
@@ -144,16 +147,22 @@ pub struct RecordSet {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "present_inbox"
+        deserialize_with = "present_state"
     )]
     pub inbox: Option<crate::inbox::InboxState>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_state"
+    )]
+    pub flow: Option<crate::flow::FlowState>,
 }
 
-// Older envelopes omit this field entirely. Explicit null isn't an inbox.
-fn present_inbox<'de, D: serde::Deserializer<'de>>(
+// Older envelopes omit newer fields entirely. Reject an explicit null.
+fn present_state<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
-) -> Result<Option<crate::inbox::InboxState>, D::Error> {
-    crate::inbox::InboxState::deserialize(deserializer).map(Some)
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 pub(crate) fn required_nullable<'de, D: serde::Deserializer<'de>>(
@@ -166,7 +175,7 @@ impl From<&Workspace> for RecordSet {
     fn from(workspace: &Workspace) -> Self {
         Self {
             format: "ascension-records".into(),
-            schema_version: 6,
+            schema_version: 7,
             selected_objective_id: workspace.selected_objective_id.clone(),
             projects: workspace.projects.clone(),
             objectives: workspace.objectives.clone(),
@@ -177,6 +186,7 @@ impl From<&Workspace> for RecordSet {
             world: Some(workspace.world.clone()),
             daily: Some(workspace.daily.clone()),
             inbox: Some(workspace.inbox.clone()),
+            flow: Some(workspace.flow.clone()),
         }
     }
 }
@@ -203,6 +213,10 @@ impl RecordSet {
             self.inbox = Some(crate::inbox::InboxState::default());
             self.schema_version = 6;
         }
+        if self.schema_version == 6 && self.flow.is_none() {
+            self.flow = Some(crate::flow::FlowState::default());
+            self.schema_version = 7;
+        }
     }
     pub fn normalize(&mut self) {
         self.projects.sort_by(|a, b| a.id.cmp(&b.id));
@@ -224,6 +238,9 @@ impl RecordSet {
         if let Some(inbox) = &mut self.inbox {
             inbox.normalize();
         }
+        if let Some(flow) = &mut self.flow {
+            flow.normalize();
+        }
     }
     pub fn into_workspace(self, generation: String) -> Workspace {
         Workspace {
@@ -238,6 +255,7 @@ impl RecordSet {
             world: self.world.unwrap_or_default(),
             daily: self.daily.unwrap_or_default(),
             inbox: self.inbox.unwrap_or_default(),
+            flow: self.flow.unwrap_or_default(),
         }
     }
 }
@@ -320,6 +338,8 @@ pub struct RecordCounts {
     pub checkpoint_commands: usize,
     pub captures: usize,
     pub capture_commands: usize,
+    pub flow_steps: usize,
+    pub flow_references: usize,
 }
 impl From<&Workspace> for RecordCounts {
     fn from(workspace: &Workspace) -> Self {
@@ -381,6 +401,8 @@ impl From<&Workspace> for RecordCounts {
             checkpoint_commands: workspace.daily.commands.len(),
             captures: workspace.inbox.captures.len(),
             capture_commands: workspace.inbox.commands.len(),
+            flow_steps: workspace.flow.steps.len(),
+            flow_references: workspace.flow.references.len(),
         }
     }
 }
@@ -469,8 +491,8 @@ pub(crate) fn validate_timestamp(timestamp: &str) -> Result<(), CommandError> {
     Ok(())
 }
 
-// Checkpoint and capture IDs, including command receipts, share the record
-// namespace. Include nested World identities without re-serializing the inbox.
+// Checkpoints, captures, command receipts and Project Flow share the record
+// namespace. Include nested World identities without re-serializing these rows.
 fn validate_history_ids(
     records: &RecordSet,
     daily: &crate::daily::DailyState,
@@ -479,6 +501,7 @@ fn validate_history_ids(
     if daily.checkpoints.is_empty()
         && daily.commands.is_empty()
         && records.inbox.as_ref().is_none_or(|s| s.record_count() == 0)
+        && records.flow.as_ref().is_none_or(|s| s.record_count() == 0)
     {
         return Ok(());
     }
@@ -531,11 +554,31 @@ fn validate_history_ids(
             unique(&row.id)?;
         }
     }
+    if let Some(flow) = &records.flow {
+        for step in &flow.steps {
+            metadata(
+                &step.id,
+                step.revision,
+                &step.created_at,
+                &step.updated_at,
+                &mut ids,
+            )?;
+        }
+        for reference in &flow.references {
+            metadata(
+                &reference.id,
+                reference.revision,
+                &reference.created_at,
+                &reference.updated_at,
+                &mut ids,
+            )?;
+        }
+    }
     Ok(())
 }
 
 pub(crate) fn validate_records(records: &RecordSet) -> Result<(), CommandError> {
-    if !(1..=6).contains(&records.schema_version) {
+    if !(1..=7).contains(&records.schema_version) {
         return Err(CommandError::new(
             "unsupported_schema",
             "This record schema version is not supported. Your saved workspace is unchanged.",
@@ -566,7 +609,9 @@ pub(crate) fn validate_records(records: &RecordSet) -> Result<(), CommandError> 
         || (records.schema_version < 5 && records.daily.is_some())
         || (records.schema_version >= 5 && records.daily.is_none())
         || (records.schema_version < 6 && records.inbox.is_some())
-        || (records.schema_version == 6 && records.inbox.is_none())
+        || (records.schema_version >= 6 && records.inbox.is_none())
+        || (records.schema_version < 7 && records.flow.is_some())
+        || (records.schema_version == 7 && records.flow.is_none())
     {
         return Err(CommandError::invalid(
             "The record schema and complete progress state do not match.",
@@ -594,6 +639,10 @@ pub(crate) fn validate_records(records: &RecordSet) -> Result<(), CommandError> 
             .map_or(0, |state| state.record_count())
         + records
             .inbox
+            .as_ref()
+            .map_or(0, |state| state.record_count())
+        + records
+            .flow
             .as_ref()
             .map_or(0, |state| state.record_count())
         > max_records
@@ -721,6 +770,9 @@ pub(crate) fn validate_records(records: &RecordSet) -> Result<(), CommandError> 
     if let Some(inbox) = &records.inbox {
         crate::inbox::validate(inbox, records)?;
     }
+    if let Some(flow) = &records.flow {
+        crate::flow::validate(flow, records)?;
+    }
     if encoded_records(records)?.len() > max_bytes {
         return Err(CommandError::invalid(if legacy {
             "An older record set must fit within the 10 MiB export limit."
@@ -733,22 +785,27 @@ pub(crate) fn validate_records(records: &RecordSet) -> Result<(), CommandError> 
 
 pub(crate) fn encoded_records(records: &RecordSet) -> Result<Vec<u8>, CommandError> {
     let bytes = serde_json::to_vec_pretty(records).map_err(|_| CommandError::storage())?;
-    // A valid v5 workspace can occupy every byte of the modern budget. If
-    // only the mandatory empty inbox pushes it over, remove whitespace from
-    // its v6 export. Neither the saved byte ceiling nor the v5 limit changes.
-    if bytes.len() > MAX_IMPORT_BYTES
-        && records.schema_version == 6
-        && records
+    // A valid v5 or v6 workspace can sit at the byte ceiling. Allow compact
+    // JSON only if adding a mandatory empty section caused the overflow.
+    // A compact v6 may itself have come from a full-size v5 workspace.
+    if bytes.len() <= MAX_IMPORT_BYTES {
+        return Ok(bytes);
+    }
+    let mut previous = records.clone();
+    match records.schema_version {
+        7 if records.flow.as_ref().is_some_and(|f| f.record_count() == 0) => previous.flow = None,
+        6 if records
             .inbox
             .as_ref()
-            .is_some_and(|i| i.record_count() == 0)
-    {
-        let mut previous = records.clone();
-        previous.schema_version = 5;
-        previous.inbox = None;
-        if encoded_records(&previous)?.len() <= MAX_IMPORT_BYTES {
-            return serde_json::to_vec(records).map_err(|_| CommandError::storage());
+            .is_some_and(|i| i.record_count() == 0) =>
+        {
+            previous.inbox = None
         }
+        _ => return Ok(bytes),
+    }
+    previous.schema_version -= 1;
+    if encoded_records(&previous)?.len() <= MAX_IMPORT_BYTES {
+        return serde_json::to_vec(records).map_err(|_| CommandError::storage());
     }
     Ok(bytes)
 }

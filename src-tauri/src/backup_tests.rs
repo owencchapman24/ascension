@@ -1,5 +1,6 @@
 use super::*;
 use crate::domain::*;
+use crate::flow::{ChangeFlowInput, FlowChange};
 use crate::inbox::CreateCaptureInput;
 use crate::progress::*;
 use crate::service::WorkspaceService;
@@ -134,7 +135,7 @@ fn stage_4_5_snapshot_stays_read_only_and_migrates_without_erasing_capture_histo
     create_snapshot(&source, &snapshots, date).unwrap();
     let path = snapshots.join(filename(date));
     let old = Connection::open(&path).unwrap();
-    old.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE capture_commands; DROP TABLE captures; PRAGMA user_version=6;")
+    old.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE flow_steps; DROP TABLE flow_references; DROP INDEX flow_action_owner; DROP TABLE capture_commands; DROP TABLE captures; PRAGMA user_version=6;")
         .unwrap();
     drop(old);
     let bytes = fs::read(&path).unwrap();
@@ -162,7 +163,7 @@ fn stage_4_5_snapshot_stays_read_only_and_migrates_without_erasing_capture_histo
         6
     );
     assert_eq!(
-        encoded_records(&read_v6_snapshot(&old).unwrap()).unwrap(),
+        encoded_records(&read_legacy_snapshot(&old, 6).unwrap()).unwrap(),
         legacy
     );
     assert_eq!(
@@ -184,6 +185,93 @@ fn stage_4_5_snapshot_stays_read_only_and_migrates_without_erasing_capture_histo
         "unsafe_legacy_import"
     );
     assert_eq!(migrated.load_workspace().unwrap(), created.workspace);
+}
+
+#[test]
+fn stage_4_6a_snapshot_preserves_captures_and_cannot_displace_new_project_flow() {
+    let d = tempfile::tempdir().unwrap();
+    let source = d.path().join("source.sqlite3");
+    let snapshots = d.path().join("snapshots");
+    let mut service = WorkspaceService::open(&source, &d.path().join("auto")).unwrap();
+    let w = restore(
+        &mut service,
+        include_bytes!("../../contracts/fixtures/sample-v1.json"),
+    );
+    let input = CreateCaptureInput {
+        expected_generation: w.generation,
+        command_id: new_id(),
+        text: "Check the sample materials.".into(),
+    };
+    let saved = service.create_capture(input.clone()).unwrap().workspace;
+    let date = day("2026-10-01");
+    create_snapshot(&source, &snapshots, date).unwrap();
+    let path = snapshots.join(filename(date));
+    let old = Connection::open(&path).unwrap();
+    old.pragma_update(None, "user_version", 7).unwrap();
+    // A downgraded tag alone cannot hide the new tables.
+    assert!(latest_export(&snapshots).is_err());
+    old.execute_batch(
+        "DROP TABLE flow_steps; DROP TABLE flow_references; DROP INDEX flow_action_owner;",
+    )
+    .unwrap();
+    drop(old);
+    let original_file = fs::read(&path).unwrap();
+    let (legacy, _) = latest_export(&snapshots).unwrap();
+    let (records, version) = parse_import(&legacy).unwrap();
+    assert_eq!(version, 6);
+    assert_eq!(records, RecordSet::from(&saved));
+    assert_eq!(fs::read(&path).unwrap(), original_file);
+
+    let copy = d.path().join("copy.sqlite3");
+    fs::copy(&path, &copy).unwrap();
+    let backups = d.path().join("migration-backups");
+    let mut migrated = WorkspaceService::open(&copy, &backups).unwrap();
+    assert_eq!(migrated.load_workspace().unwrap(), saved);
+    let backup = fs::read_dir(&backups)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let old = Connection::open_with_flags(backup, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    assert_eq!(
+        old.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))
+            .unwrap(),
+        7
+    );
+    assert_eq!(
+        encoded_records(&read_legacy_snapshot(&old, 7).unwrap()).unwrap(),
+        legacy
+    );
+    assert_eq!(migrated.create_capture(input).unwrap().workspace, saved);
+    let current = migrated
+        .change_flow(ChangeFlowInput {
+            expected_generation: saved.generation,
+            objective_id: saved.selected_objective_id.unwrap(),
+            change: FlowChange::SetStatus {
+                step_id: None,
+                status: crate::flow::StepStatus::Blocked,
+                blocked_reason: Some("Awaiting a sample".into()),
+            },
+        })
+        .unwrap();
+    assert_eq!(
+        migrated
+            .preview_import(&legacy, "stage-4-6a.json".into())
+            .unwrap_err()
+            .code,
+        "unsafe_legacy_import"
+    );
+    assert_eq!(migrated.load_workspace().unwrap(), current);
+    // The first change on the migrated profile was a status change only.
+    // It must schedule a new snapshot that retains that status and its note.
+    assert_eq!(wait_for(&migrated).state, BackupState::Ready);
+    let (full, _) = latest_export(&backups).unwrap();
+    assert_eq!(full, migrated.export_bytes().unwrap());
+    let target = restore(&mut service, &full);
+    assert_eq!(target.flow, current.flow);
+    assert_eq!(target.actions, current.actions);
+    assert_eq!(target.inbox, current.inbox);
 }
 
 #[test]
