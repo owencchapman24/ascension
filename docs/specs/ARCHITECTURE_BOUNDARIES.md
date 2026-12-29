@@ -1,5 +1,7 @@
 # Ascension architecture boundaries
 
+[Stage 4.7](STAGE_4_7.md) adds routines with calendar dates and weekly counts. The renderer projects the current period. Rust validates it inside the same transaction as the generation check and occurrence write. Routine history belongs to the private workspace, complete export v8 and database v9. It has no evidence, study, currency or World authority. See [ADR-0011](../decisions/ADR-0011-routine-periods.md).
+
 [Stage 4.6C](STAGE_4_6C.md) builds a plain-text handoff in the Work dialog from a narrow selection of saved fields and temporary constraints. The only external operation is a user-requested clipboard write after preview. The existing workspace read checks for changes. No new command, WebView capability, storage or integration is needed. See [ADR-0010](../decisions/ADR-0010-context-handoff.md).
 
 [Stage 4.6B](STAGE_4_6B.md) adds a per-objective queue, explicit step status and text references in database v8 and interchange v7. Rust validates ownership, ordering and action switches. The existing saved action remains the sole current text and stop condition. Checkpoints and opportunities retain their snapshots. References are inert and cannot become trusted evidence. See [ADR-0009](../decisions/ADR-0009-project-flow.md).

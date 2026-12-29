@@ -1,8 +1,44 @@
 # Ascension record and command contract
 
+## Stage 4.7 routines
+
+Migration 009 adds the `routine_definitions` and `routine_occurrences` tables to database **v9**. Complete interchange **v8** and the workspace require `routines` with two arrays, `definitions` and `occurrences`, normalized by ascending UUID. Both collections count toward 12,500 records and 12 MiB. Import previews include both table counts. All rows require a globally unique canonical UUID, positive revision and UTC creation and update timestamps with millisecond precision.
+
+| Record | Fields in addition to metadata |
+| --- | --- |
+| Definition | `title`, `schedule`, `paused`, `starts_on` |
+| Occurrence | `routine_id`, `period_start`, `slot`, `recorded_on`, `status`, saved `title` and `schedule` |
+
+A title is a nonblank single line of up to 120 Unicode scalar values without NUL. Calendar dates use `YYYY-MM-DD` (years 0001–9999). Schedules use exactly one of the following forms.
+
+```json
+{"kind":"scheduled","weekdays":[2,5],"keep_open":false}
+```
+
+```json
+{"kind":"weekly","target":3}
+```
+
+The only mutation is `change_routine`. Pass `expected_generation`, `expected_date` (the displayed local date) and a tagged `change`. The result is the committed workspace. A stale generation or date returns a conflict. After an uncertain response, reload and review the saved state.
+
+| Change kind | Required fields | Effect |
+| --- | --- | --- |
+| `create` | `title`, `schedule` | Start today with no occurrence. |
+| `edit` | `routine_id`, `title`, `schedule` | Preserve schedule type and reported history. A schedule change resets the start date. |
+| `set_paused` | `routine_id`, `paused` | Stop recording while paused. Resume from today. |
+| `record` | `routine_id`, `period_start`, `slot`, `status` | Mark the eligible occurrence or reopen it in place. |
+
+The key `(routine_id, period_start, slot)` is unique. No entry has reward authority.
+
+- Scheduled weekdays are nonempty and strictly increasing, Monday 1 through Sunday 7. Use the scheduled date and slot 1. Record `done` or `skipped`, then `open` to undo. Each resolved interval ends on its recorded date, which must equal the scheduled date unless `keep_open` is true. Resolved intervals for one routine cannot overlap.
+- Weekly targets are 1–21. Use Monday of the recorded week. Log `done` in the next slot or undo the last counted slot with `open`. Each week uses a single target. Slots form a consecutive sequence from 1. Completed slots come first in date order. Reopening does not remove a slot.
+- Earlier exports must omit `routines`. They initialize both collections empty. Versions 1–7 cannot replace any routine at preview or commit. Older daily database snapshots at v6–v8 export as v5–v7, respectively. Complete v8 replacement may remove absent history after confirmation and backup.
+
+See [routine periods](../docs/decisions/ADR-0011-routine-periods.md) for calendar and editing rules.
+
 ## Stage 4.6C handoff
 
-[Copy project context](../docs/specs/STAGE_4_6C.md) produces human-readable text with no import path or authority to change records. It reuses `load_workspace` before preview and copy. The handoff draft lives in the dialog and stays out of storage, backups and exports. Database v8, interchange v7 and the IPC contract are unchanged.
+[Copy project context](../docs/specs/STAGE_4_6C.md) produces human-readable text with no import path or authority to change records. It reuses `load_workspace` before preview and copy. The handoff draft lives in the dialog and stays out of storage, backups and exports. Stage 4.6C kept database v8, interchange v7 and the IPC contract unchanged.
 
 ## Stage 4.6B extension
 
