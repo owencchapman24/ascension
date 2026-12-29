@@ -41,7 +41,7 @@ async function verifyUpgrade(h, before) {
   } finally { backup.close(); }
   assert.deepEqual(h.durableView(await h.workspace()), h.durableView(previous));
   assert.deepEqual(await h.exportFile('flow-after-migration.json'), before);
-  h.checks.push('The installed v7 to v9 migration backs up existing records, preserves all identities and generation and creates no extra actions');
+  h.checks.push('The installed v7 to v10 migration backs up existing records, preserves all identities and generation and creates no extra actions');
 }
 
 export async function verifyFlow(h, before, timed) {
@@ -200,7 +200,7 @@ export async function verifyFlow(h, before, timed) {
   assert.deepEqual(h.durableView(await workspace()), h.durableView(switched));
   assert.equal(await evaluate("document.querySelector('.saved-action h3')?.textContent"), title);
   const full = await h.exportFile('daily-before-routines.json');
-  assert.equal(full.schema_version, 8);
+  assert.equal(full.schema_version, 9);
   assert.deepEqual(full.flow, switched.flow);
   assert.deepEqual(full.actions, before.actions.map(action => action.id === previous.id ? current : action));
   assert.deepEqual({ ...full, actions: before.actions, flow: before.flow }, before);
@@ -209,6 +209,7 @@ export async function verifyFlow(h, before, timed) {
   const legacy = { ...before, schema_version: 6 };
   delete legacy.flow;
   delete legacy.routines;
+  delete legacy.identity;
   const legacyPath = path.join(root, 'flow-unsafe-v6.json');
   await writeFile(legacyPath, JSON.stringify(legacy));
   const baseline = await workspace();
