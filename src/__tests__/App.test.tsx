@@ -157,6 +157,34 @@ describe("Work", () => {
     expect(api.worldCommand).not.toHaveBeenCalled();
   });
 
+  it("keeps a hidden evidence draft when a steward save conflicts with another writer's focus change", async () => {
+    const initial = { ...saved, progress: progressWorkspace.progress };
+    vi.mocked(api.loadWorkspace).mockResolvedValueOnce(initial)
+      .mockResolvedValue({ ...initial, generation: "next", selected_objective_id: secondId });
+    vi.mocked(api.loadWorld).mockResolvedValue({ ...world, chapter: null });
+    vi.mocked(api.saveSteward).mockRejectedValueOnce({ code: "conflict", message: "Saved records changed." });
+    const user = userEvent.setup({ delay: null });
+    await ready();
+    await user.click(screen.getByText("Progress and evidence"));
+    await user.click(screen.getByRole("button", { name: "Record evidence" }));
+    await user.type(screen.getByLabelText("What happened or was observed?"), "Keep this evidence");
+    await user.click(screen.getByRole("button", { name: "World" }));
+    await user.click(await screen.findByRole("button", { name: "Edit steward" }));
+    await user.keyboard("Lark");
+    await user.click(screen.getByRole("button", { name: "Save steward" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Saved records changed.");
+    expect(screen.getByRole("button", { name: "Save steward" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Refresh and keep draft" })).toBeNull();
+    expect(screen.getByText(/A draft is open in Work/)).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Steward name" })).toHaveValue("Lark");
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Discard draft" }));
+    await user.click(screen.getByRole("button", { name: "Work" }));
+    expect(screen.getByLabelText("What happened or was observed?")).toHaveValue("Keep this evidence");
+    expect(api.loadWorkspace).toHaveBeenCalledOnce();
+    expect(api.saveSteward).toHaveBeenCalledOnce();
+  });
+
   it.each(["e00", "e01"] as const)("withholds strategic content throughout active %s and exposes explicit study lifecycle controls", async phase => {
     vi.mocked(api.loadWorkspace).mockResolvedValue({ ...saved, study: { ...emptyStudy, epochs: [studyEpoch], manifests: [{ ...studyManifest, phase }] } });
     const user = userEvent.setup(); await ready(); await user.click(screen.getByRole("button", { name: "World" }));

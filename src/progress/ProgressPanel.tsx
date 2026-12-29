@@ -63,11 +63,16 @@ export default function ProgressPanel({ workspace, objective, busy, onMutation, 
   const evidence = progress.evidence.filter((item) => item.criterion_id === criterion?.id);
   const currentEvidence = evidence.filter((item) => !evidence.some((other) => other.supersedes === item.id));
   const snapshots = progress.snapshots.filter((item) => item.criterion_id === criterion?.id);
-  const snapshot = snapshots.find((item) => item.id === selectedSnapshotId) ?? snapshots.sort((a, b) =>
+  const acceptances = progress.acceptances.filter((item) => item.parent_id === objective.id);
+  // Once accepted, a snapshot loses its pending sort priority. Keep the
+  // receipt beside the exact review identified by the saved acceptance.
+  const receiptSnapshotId = receipt?.generation === workspace.generation
+    ? acceptances.find((item) => item.id === receipt.result.acceptance_id)?.snapshot_id : undefined;
+  const snapshot = snapshots.find((item) => item.id === (receiptSnapshotId ?? selectedSnapshotId)) ?? snapshots.sort((a, b) =>
     a.registry_revision - b.registry_revision || Number(a.disposition === "pending") - Number(b.disposition === "pending")
     || a.reviewed_at.localeCompare(b.reviewed_at) || a.id.localeCompare(b.id)).slice(-1)[0];
   const stale = !!snapshot && snapshot.registry_revision !== progress.registry_revision;
-  const acceptances = progress.acceptances.filter((item) => item.parent_id === objective.id);
+  const hasPendingReview = snapshots.some((item) => item.disposition === "pending" && item.registry_revision === progress.registry_revision);
   const dirty = mode !== null || !!rejectReason;
 
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
@@ -261,9 +266,13 @@ export default function ProgressPanel({ workspace, objective, busy, onMutation, 
         </>}
         {snapshot.rejection_reason && <p>Rejection reason: {snapshot.rejection_reason}</p>}
       </section>}
-      {receipt && !mode && <AcceptanceFeedback workspace={workspace} receipt={receipt} showRewards={showRewards}
-        onContinue={() => { setReceipt(null); document.getElementById("work-heading")?.focus(); }}
-        onVisit={() => { setReceipt(null); onVisitWorld(); }} />}
+      {receipt && !mode && snapshot && snapshot.id === receiptSnapshotId && <>
+        <AcceptanceFeedback workspace={workspace} receipt={receipt} showRewards={showRewards}
+          onContinue={() => { setReceipt(null); document.getElementById("work-heading")?.focus(); }}
+          onVisit={() => { setReceipt(null); onVisitWorld(); }} />
+        {hasPendingReview && <button type="button" className="small secondary"
+          onClick={() => { setReceipt(null); setSelectedSnapshotId(""); }}>Show pending review</button>}
+      </>}
       {acceptances.length > 0 && <section className="accomplishments" aria-labelledby="accomplishments-heading"><h3 id="accomplishments-heading">Accomplishment history</h3>
         <ul>{acceptances.map((item) => {
           const correctionRecord = progress.corrections.find((candidate) => candidate.id === item.correction_id);

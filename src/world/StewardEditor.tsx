@@ -34,13 +34,14 @@ function invalid(value: string) {
 interface Props {
   launcher: HTMLElement;
   workspace: api.Workspace;
+  workDraftOpen?: boolean;
   onWorkspace: (value: api.Workspace) => void;
   onClose: (saved: boolean) => void;
   onPendingChange: (pending: boolean) => void;
   onStudy: (error: api.CommandError) => void;
 }
 
-export default function StewardEditor({ launcher, workspace, onWorkspace, onClose, onPendingChange, onStudy }: Props) {
+export default function StewardEditor({ launcher, workspace, workDraftOpen, onWorkspace, onClose, onPendingChange, onStudy }: Props) {
   const [original] = useState(workspace.identity.steward);
   const [draft, setDraft] = useState(() => fields(original ?? initialStyle));
   const [generation, setGeneration] = useState(workspace.generation);
@@ -84,6 +85,8 @@ export default function StewardEditor({ launcher, workspace, onWorkspace, onClos
 
   async function request(refresh: boolean) {
     if (locked.current) return;
+    // A refresh can change focus and unmount a hidden Work editor.
+    if (refresh && workDraftOpen) return;
     locked.current = true; setPending(true); onPendingChange(true);
     setError(""); setNotice("");
     try {
@@ -157,11 +160,12 @@ export default function StewardEditor({ launcher, workspace, onWorkspace, onClos
         {error && <p role="alert" className="field-error">{error}</p>}
         {changed ? alreadySaved ? <p role="status">This steward is already saved.</p>
           : <p role="alert" className="field-error">The saved steward changed. Copy anything you need, then cancel to review it.</p>
+          : stale && workDraftOpen ? <p role="status">A draft is open in Work. Copy any steward changes you want to keep, then cancel and return to Work to review your draft before reloading.</p>
           : stale ? <p role="status">Refresh saved records before continuing. Your draft stays open.</p>
           : notice && <p role="status">{notice}</p>}
         <div className="button-row">
           <button type="submit" disabled={stale || changed}>Save steward</button>
-          {stale && !changed && <button type="button" id="steward-refresh" className="secondary" onClick={() => void request(true)}>Refresh and keep draft</button>}
+          {stale && !changed && !workDraftOpen && <button type="button" id="steward-refresh" className="secondary" onClick={() => void request(true)}>Refresh and keep draft</button>}
           <button type="button" className="secondary" onClick={cancel}>Cancel</button>
           <button type="button" className="text-button" onClick={() => update(initialStyle)}>Use defaults</button>
         </div>

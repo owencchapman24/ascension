@@ -23,8 +23,8 @@ function Confirmation({ heading, children, pending, error, onCancel, onConfirm, 
   }}><h2>{heading}</h2>{children}{error && <p className="field-error" role="alert">{error}</p>}<div className="button-row"><button type="button" className="secondary" disabled={pending} onClick={onCancel}>Keep planning</button><button type="button" disabled={pending} onClick={onConfirm}>{pending ? "Saving…" : label}</button></div></div></div>;
 }
 
-interface Props { workspace: Workspace; active: boolean; chronicle: boolean; busy: boolean; onWorkspace: (workspace: Workspace) => void; onDirtyChange: (dirty: boolean) => void; onPendingChange: (pending: boolean) => void; onIdentityModalChange?: (open: boolean) => void; onModalChange: (open: boolean) => void; onReturnToWork: () => void; onChronicle: () => void }
-export default function RiverReach({ workspace, active, chronicle, busy, onWorkspace, onDirtyChange, onPendingChange, onModalChange, onIdentityModalChange, onReturnToWork, onChronicle }: Props) {
+interface Props { workspace: Workspace; active: boolean; chronicle: boolean; busy: boolean; onWorkspace: (workspace: Workspace) => void; onDirtyChange: (dirty: boolean) => void; onPendingChange: (pending: boolean) => void; workDraftOpen?: boolean; onIdentityModalChange?: (open: boolean) => void; onModalChange: (open: boolean) => void; onReturnToWork: () => void; onChronicle: () => void }
+export default function RiverReach({ workspace, active, chronicle, busy, onWorkspace, onDirtyChange, onPendingChange, onModalChange, workDraftOpen, onIdentityModalChange, onReturnToWork, onChronicle }: Props) {
   const [world, setWorld] = useState<WorldView | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -146,7 +146,7 @@ export default function RiverReach({ workspace, active, chronicle, busy, onWorks
   return <section className="river-reach" aria-labelledby="river-reach-heading" data-world-revision={chapter?.revision ?? 0}>
     <header className="rr-heading"><div><p className="eyebrow">The Beacon Commonwealth · Chapter I</p><h2 id="river-reach-heading">River Reach</h2><p>A crossing. Six parcels. A province of your choosing.</p></div><button type="button" className="secondary" onClick={onReturnToWork}>Return to Work</button></header>
     <Settlement workspace={workspace} chapter={world.chapter} disabled={disabled || !!confirmation}
-      onModalChange={onIdentityModalChange} onPendingChange={onPendingChange}
+      workDraftOpen={workDraftOpen} onModalChange={onIdentityModalChange} onPendingChange={onPendingChange}
       onStudy={handleFailure} onWorkspace={onWorkspace} onSaved={() => setNotice("Steward saved on this device.")} />
     {notice && <p className="notice" role="status">{notice}</p>}{!confirmation && errorPanel}
     {!chapter ? <>

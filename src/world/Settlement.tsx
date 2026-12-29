@@ -29,6 +29,7 @@ interface Props {
   workspace: Workspace;
   chapter: WorldChapter | null;
   disabled: boolean;
+  workDraftOpen?: boolean;
   onWorkspace: (workspace: Workspace) => void;
   onPendingChange: (pending: boolean) => void;
   onModalChange?: (open: boolean) => void;
@@ -36,7 +37,7 @@ interface Props {
   onSaved: () => void;
 }
 
-export default function Settlement({ workspace, chapter, disabled, onWorkspace, onPendingChange, onModalChange, onStudy, onSaved }: Props) {
+export default function Settlement({ workspace, chapter, disabled, workDraftOpen, onWorkspace, onPendingChange, onModalChange, onStudy, onSaved }: Props) {
   const [dialog, setDialog] = useState<{ view: "editor" | "journal"; launcher: HTMLButtonElement } | null>(null);
   const style = workspace.identity.steward ?? initialStyle;
   const entries = discoveries(chapter);
@@ -64,7 +65,7 @@ export default function Settlement({ workspace, chapter, disabled, onWorkspace, 
     </div>
     {dialog && createPortal(<div className="rr-overlay">
       {dialog.view === "editor"
-        ? <StewardEditor launcher={dialog.launcher} workspace={workspace} onWorkspace={onWorkspace}
+        ? <StewardEditor launcher={dialog.launcher} workDraftOpen={workDraftOpen} workspace={workspace} onWorkspace={onWorkspace}
             onPendingChange={onPendingChange} onStudy={onStudy}
             onClose={close} />
         : <Modal title="Settlement journal" launcher={dialog.launcher} onCancel={() => close()}>

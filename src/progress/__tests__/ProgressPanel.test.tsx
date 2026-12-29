@@ -143,6 +143,33 @@ describe("progress review", () => {
     expect(screen.queryByRole("button", { name: "Accept qualifying progress" })).not.toBeInTheDocument();
   });
 
+  it.each([false, true])("pairs the receipt with the accepted review when another is pending after restart (retry %s)", async (retry) => {
+    const older = { ...snapshot, id: id(25), reviewed_at: "2026-10-18T12:00:00.000Z",
+      factual_summary: "Earlier draft of the planting diagram.", digest: "synthetic-earlier-digest" };
+    const committed = { ...accepted, progress: { ...accepted.progress, snapshots: [older, ...accepted.progress.snapshots] } };
+    if (retry) vi.mocked(api.acceptProgress).mockRejectedValueOnce(new Error("Lost reply"));
+    vi.mocked(api.acceptProgress).mockResolvedValueOnce({ workspace: committed, result: {
+      acceptance_id: id(16), grant_id: id(17), issued_bc: 4, balance_bc: 4, retained_reward: false,
+    } });
+    const user = await ready({ ...reviewed, progress: { ...reviewed.progress, snapshots: [older, snapshot] } });
+    const review = screen.getByRole("region", { name: "Saved evidence review" });
+    expect(review).toHaveTextContent(snapshot.factual_summary);
+    await user.click(screen.getByLabelText("Show fictional rewards"));
+    await user.click(screen.getByRole("button", { name: "Accept qualifying progress" }));
+    if (retry) {
+      expect(screen.getByRole("alert")).toHaveTextContent("Lost reply");
+      await user.click(screen.getByRole("button", { name: "Accept qualifying progress" }));
+    }
+    expect(screen.getByRole("status")).toHaveTextContent("4 Build Credits issued");
+    expect(review).toHaveTextContent(snapshot.factual_summary);
+    expect(review).toHaveTextContent("· accepted");
+    expect(review).not.toHaveTextContent(older.factual_summary);
+    await user.click(screen.getByRole("button", { name: "Show pending review" }));
+    expect(review).toHaveTextContent(older.factual_summary);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(api.acceptProgress).toHaveBeenCalledTimes(retry ? 2 : 1);
+  });
+
   it("waits for a ledger entry and reveals its funding effect only on request", async () => {
     const chapter = { ...queuedWorld.chapter!, queue: { ...queuedWorld.chapter!.queue!, reserved_bc: 0 } };
     const world = { ...accepted.world, chapter };
