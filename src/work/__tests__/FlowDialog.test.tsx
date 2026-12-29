@@ -144,6 +144,52 @@ describe("Project flow", () => {
     expect(screen.getByText(base.notes[0].text)).toBeVisible();
   });
 
+  it("clears a temporary smaller entry and its fields when switching actions", async () => {
+    const user = await open(withSteps(first));
+    await user.click(control("Close project flow"));
+    await user.click(screen.getByText("Need a different way to start?"));
+    await user.click(button("Make the entry smaller"));
+    await user.type(screen.getByLabelText("Small action"), "Draw one corner");
+    await user.type(screen.getByLabelText("Observable stopping point"), "One corner visible");
+    await user.click(button("Use this smaller entry"));
+    expect(screen.getByText("Draw one corner")).toBeVisible();
+    await user.click(button("Project flow"));
+    await user.click(control("Make current"));
+    const displaced = { ...first, id: current.id, description: base.actions[0].description, stop_condition: base.actions[0].stop_condition };
+    saved({ ...withSteps({ ...current, id: first.id }, displaced),
+      actions: [{ ...base.actions[0], revision: 2, description: first.description, stop_condition: first.stop_condition }] });
+    await user.click(control("Confirm switch"));
+    await user.click(control("Close project flow"));
+    expect(screen.getByRole("heading", { name: first.description })).toBeVisible();
+    expect(screen.queryByText("Draw one corner")).toBeNull();
+    await user.click(button("Make the entry smaller"));
+    expect(screen.getByLabelText("Small action")).toHaveValue("");
+    expect(screen.getByLabelText("Observable stopping point")).toHaveValue("");
+  });
+
+  it("keeps an open smaller-entry draft for copying after a background switch without applying it to the new action", async () => {
+    const start = { ...withSteps(first), study: { ...base.study, opportunities: [{ ...opportunity, manifest_id: null }] } };
+    const user = await open(start);
+    await user.click(control("Close project flow"));
+    await user.click(screen.getByText("Need a different way to start?"));
+    await user.click(button("Make the entry smaller"));
+    await user.type(screen.getByLabelText("Small action"), "Draw one corner");
+    await user.type(screen.getByLabelText("Observable stopping point"), "One corner visible");
+    vi.mocked(api.loadWorkspace).mockResolvedValue({ ...start, generation: id(501),
+      flow: { steps: [{ ...current, id: first.id }], references: [] },
+      actions: [{ ...base.actions[0], revision: 2, description: first.description, stop_condition: first.stop_condition }] });
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(screen.getByLabelText("Small action")).toHaveValue("Draw one corner");
+    const submit = button("Use this smaller entry");
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest("form")!);
+    expect(screen.queryByLabelText("Temporary smaller entry")).toBeNull();
+    await user.click(button("Cancel smaller entry"));
+    await user.click(button("Make the entry smaller"));
+    expect(screen.getByLabelText("Small action")).toHaveValue("");
+    expect(button("Use this smaller entry")).toBeEnabled();
+  });
+
   it("stores inert references and asks before removing the selected entry", async () => {
     const user = await open();
     await user.click(control("Add reference")); input("Reference label", reference.label); input("Location or source", reference.location);

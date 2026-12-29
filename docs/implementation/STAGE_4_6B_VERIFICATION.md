@@ -7,7 +7,7 @@ The Project Flow branch starts at the merge of PR #7 (`9729c56`). Tests used syn
 | Command | Result |
 | --- | --- |
 | `npm.cmd run typecheck` | Passed both projects |
-| `npm.cmd test` | 174 passed in ten files |
+| `npm.cmd test` | 176 passed in ten files after review |
 | `npm.cmd run build` | Passed with 48 modules transformed |
 | `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check` | Passed |
 | `cargo test --manifest-path src-tauri/Cargo.toml --locked --offline -- --test-threads=1` | 219 passed, four opt-in performance benchmarks ignored |
@@ -28,7 +28,9 @@ Cargo used one build job. The complete Windows suite ran with junction creation 
 
 The first frontend run passed 171 tests. Three new cases in `FlowDialog.test.tsx` reproduced two problems. An opportunity draft could pair its old start instructions with a different saved action after a background refresh. Both ordinary and advanced planning now keep the draft visible and block submission if the original action changes. A lost reply to **Add step** could also lead to a duplicate if another window had already made that step current. Refresh now checks the current action as well as the queue for a new matching step. All 13 Project Flow tests and the full frontend suite passed after the fixes.
 
-## Installed Windows result
+Two additional tests reproduced a temporary smaller entry following the user to another action. A confirmed switch now clears the old entry and its fields. When another window switches actions during editing, the form keeps the draft for copying and prevents applying it to the new action. All 15 Project Flow tests, the full frontend suite, typecheck and build passed after this change. The Rust suite, formatting and Clippy also passed on review.
+
+## Installed Windows result before the smaller entry fix
 
 The default suite in `scripts/verify-native.ps1` passed on both the initial build and the rebuild with the draft fixes. The final run passed **95 checks** across 29 launches, with 29 WebView2 offline checks and 77 native dialog interactions. Each build used a separate identifier and disposable synthetic profile. Both installers exited successfully. The harness uninstalled each verification app and the installed executables were gone afterward. The normal installation and profile were left alone.
 
@@ -39,7 +41,7 @@ The default suite in `scripts/verify-native.ps1` passed on both the initial buil
 - On the final build one automated step addition took 58.16 ms and confirming a switch took 22.94 ms. These single observations include automation and exclude human typing.
 - The first launch took 2.35 seconds to reach Work on the initial build and 10.16 seconds on the final build. The other 28 launches of the final build took 448–605 ms. The cause of the first-launch variation is unknown.
 
-The final verification package used the application code at `87b24f2`. The installer SHA-256 was `6C231DD2064C0D5EE452E6F51C13CB7B4746F6A79C6859E630AD9DFA0A6165E6`. The installed executable SHA-256 was `D8B097A3AA8359ABD082F777F0241107D37BCC06C218D4050E051F93FA58ECFA`.
+This verification package used the application code at local commit `87b24f2` (tree `3b620cbf5088e5f1b11cff7dff4b8529ce6c03f3`). The installer SHA-256 was `6C231DD2064C0D5EE452E6F51C13CB7B4746F6A79C6859E630AD9DFA0A6165E6`. The installed executable SHA-256 was `D8B097A3AA8359ABD082F777F0241107D37BCC06C218D4050E051F93FA58ECFA`.
 
 ## Limits
 
