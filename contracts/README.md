@@ -1,6 +1,38 @@
 # Ascension record and command contract
 
-## Stage 4.6A extension
+## Stage 4.6B extension
+
+Database **v8** adds `flow_steps` and `flow_references` in migration 008. Complete interchange **v7** and the workspace add a required `flow` object with `steps` and `references` arrays, both normalized by ascending UUID. Each row counts once toward the existing 12,500 records and 12 MiB. Import previews include `flow_steps` and `flow_references`.
+
+Both types have a canonical UUID `id`, `objective_id`, positive `revision`, `created_at` and `updated_at`. Reference `label` and `location` are inert text with limits of 120 and 2,000 Unicode scalar values respectively. All required text must contain a non-whitespace character and exclude NUL.
+
+Each step records `status` as `ready`, `blocked` or `done`. A blocked step requires a `blocked_reason` of up to 500 characters. Otherwise it must be null. Every nullable key must be present.
+
+| Step | `current_action_id` | `position` | `description` and `stop_condition` |
+| --- | --- | --- | --- |
+| Current | Existing saved action of this objective | null | Both null. Read the action itself. |
+| Queued | null | Unique, contiguous and zero-based per objective | Both required, up to 2,000 characters each |
+
+A saved action with no current step row is ready. Only one row may point to it. See [ADR-0009](../docs/decisions/ADR-0009-project-flow.md) for the switch transaction and migration policy.
+
+The typed `change_flow` command receives one `input` with `expected_generation`, an active `objective_id` and a tagged `change` object. It returns the committed workspace. Unknown fields and changes are rejected. All targets must belong to this objective.
+
+| `change.kind` | Other fields |
+| --- | --- |
+| `add_step` | `description`, `stop_condition` |
+| `edit_step` | Queued `step_id`, `description`, `stop_condition` |
+| `set_status` | `step_id` (null for current or the queued ID), `status`, `blocked_reason` |
+| `reorder` | `step_ids` containing every queued ID exactly once |
+| `make_current` | Ready queued `step_id` |
+| `add_reference` | `label`, `location` |
+| `edit_reference` | `reference_id`, `label`, `location` |
+| `remove_reference` | `reference_id` |
+
+Unchanged input leaves revisions and generation intact. A stale generation returns `conflict` before mutation. A switch advances the same saved action's revision even if wording is identical. No operation decides acceptance, records a study outcome or grants a reward.
+
+Files through v6 must omit `flow`. They initialize it empty and cannot replace any Project Flow rows. The guard runs at preview and under the replacement lock. Daily SQLite snapshots at v6 and v7 export as v5 and v6 respectively. A full v7 replacement can remove absent records after explicit confirmation and a successful backup.
+
+## Historical Stage 4.6A extension
 
 Database **v7** adds `captures` and `capture_commands` in migration 007. Complete interchange **v6** adds required `inbox: { captures, commands }` in both the saved record set and the IPC workspace. Both arrays normalize by ascending UUID. Import previews add `captures` and `capture_commands`. Each capture and each receipt counts once against the shared 12,500 records and 12 MiB. Versions 1–4 keep their 10,000-record and 10-MiB limits. Version 5 keeps its modern limits. A v5 file at the byte ceiling can add the mandatory empty inbox using compact JSON if necessary.
 
