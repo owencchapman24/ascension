@@ -1020,6 +1020,7 @@ fn legacy_formats_cannot_erase_world_history_and_current_restore_replays_exactly
     old["schema_version"] = json!(3);
     old.as_object_mut().unwrap().remove("world");
     old.as_object_mut().unwrap().remove("daily");
+    old.as_object_mut().unwrap().remove("inbox");
     assert_eq!(
         f.service
             .preview_import(

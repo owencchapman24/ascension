@@ -1,7 +1,8 @@
 //! User-owned organization and factual stopping notes. No evidence or reward authority.
 use crate::domain::*;
+use crate::storage::json::{db, encode, insert, rows};
 use rusqlite::{Connection, params};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
@@ -150,36 +151,8 @@ pub(crate) fn from_legacy(objectives: &[Objective]) -> DailyState {
         ..DailyState::default()
     }
 }
-fn db<T>(value: rusqlite::Result<T>) -> Result<T, CommandError> {
-    value.map_err(|error| {
-        crate::restore_diagnostics::sqlite(&error);
-        CommandError::storage()
-    })
-}
-fn encode<T: Serialize>(value: &T) -> Result<String, CommandError> {
-    serde_json::to_string(value).map_err(|_| CommandError::storage())
-}
 fn digest(input: &RecordCheckpointInput) -> Result<String, CommandError> {
     Ok(format!("{:x}", Sha256::digest(encode(input)?.as_bytes())))
-}
-fn rows<T: DeserializeOwned>(c: &Connection, table: &str) -> Result<Vec<T>, CommandError> {
-    let mut statement = db(c.prepare(&format!("SELECT payload FROM {table} ORDER BY id")))?;
-    db(statement.query_map([], |r| r.get::<_, String>(0)))?
-        .map(|v| serde_json::from_str(&db(v)?).map_err(|_| CommandError::storage()))
-        .collect()
-}
-fn insert<T: Serialize>(
-    c: &Connection,
-    table: &str,
-    id: &str,
-    value: &T,
-) -> Result<(), CommandError> {
-    crate::restore_diagnostics::table_operation("insert", table);
-    db(c.execute(
-        &format!("INSERT INTO {table}(id,payload) VALUES(?1,?2)"),
-        params![id, encode(value)?],
-    ))?;
-    Ok(())
 }
 pub(crate) fn read(c: &Connection) -> Result<DailyState, CommandError> {
     let mut state = DailyState {
@@ -457,46 +430,6 @@ pub(crate) fn validate(state: &DailyState, records: &RecordSet) -> Result<(), Co
     }
     if state.checkpoints.is_empty() && state.commands.is_empty() {
         return Ok(());
-    }
-    let mut ids = HashSet::new();
-    // Every new identity must also be distinct from all prior-stage identities.
-    let value = serde_json::to_value(records).map_err(|_| CommandError::storage())?;
-    fn collect(value: &serde_json::Value, ids: &mut HashSet<String>) {
-        match value {
-            serde_json::Value::Object(map) => {
-                for (key, value) in map {
-                    if key == "daily" {
-                        continue;
-                    }
-                    if key == "id" {
-                        if let Some(id) = value.as_str() {
-                            ids.insert(id.into());
-                        }
-                    } else {
-                        collect(value, ids);
-                    }
-                }
-            }
-            serde_json::Value::Array(values) => {
-                for v in values {
-                    collect(v, ids);
-                }
-            }
-            _ => {}
-        }
-    }
-    collect(&value, &mut ids);
-    for c in &state.checkpoints {
-        valid_id(&c.id)?;
-        if !ids.insert(c.id.clone()) {
-            return Err(invalid());
-        }
-    }
-    for c in &state.commands {
-        valid_id(&c.id)?;
-        if !ids.insert(c.id.clone()) {
-            return Err(invalid());
-        }
     }
     let checkpoints: HashMap<_, _> = state.checkpoints.iter().map(|c| (&c.id, c)).collect();
     let commands: HashMap<_, _> = state.commands.iter().map(|c| (&c.id, c)).collect();

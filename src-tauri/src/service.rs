@@ -1,4 +1,5 @@
 use crate::domain::*;
+use crate::inbox;
 use crate::progress::{self, *};
 use crate::storage::Repository;
 use crate::study::{self, *};
@@ -240,42 +241,40 @@ impl WorkspaceService {
         &mut self,
         input: CreateObjectiveInput,
     ) -> Result<Workspace, CommandError> {
-        valid_id(&input.project_id)?;
-        text(&input.title, 500, "Objective title")?;
-        text(&input.criterion, 2_000, "Criterion")?;
         self.repository
             .change(&input.expected_generation, |workspace| {
-                if !workspace
-                    .projects
-                    .iter()
-                    .any(|project| project.id == input.project_id)
-                {
-                    return Err(CommandError::invalid("The project does not exist."));
-                }
-                let timestamp = now();
-                let id = new_id();
-                workspace.selected_objective_id = Some(id.clone());
-                workspace
-                    .daily
-                    .objectives
-                    .push(crate::daily::ObjectivePlanning {
-                        objective_id: id.clone(),
-                        status: crate::daily::ObjectiveStatus::Active,
-                        priority: workspace.daily.objectives.len() as u32,
-                        revision: 1,
-                        updated_at: timestamp.clone(),
-                    });
-                workspace.objectives.push(Objective {
-                    id,
-                    revision: 1,
-                    created_at: timestamp.clone(),
-                    updated_at: timestamp,
-                    project_id: input.project_id,
-                    title: input.title,
-                    criterion: input.criterion,
-                });
+                let id =
+                    append_objective(workspace, input.project_id, input.title, input.criterion)?;
+                workspace.selected_objective_id = Some(id);
                 Ok(true)
             })
+    }
+
+    pub fn create_capture(
+        &mut self,
+        input: inbox::CreateCaptureInput,
+    ) -> Result<inbox::CaptureResult, CommandError> {
+        self.repository
+            .progress_change(|c| inbox::create(c, input))
+            .map(|(workspace, capture)| inbox::CaptureResult { workspace, capture })
+    }
+
+    pub fn update_capture(
+        &mut self,
+        input: inbox::UpdateCaptureInput,
+    ) -> Result<inbox::CaptureResult, CommandError> {
+        self.repository
+            .progress_change(|c| inbox::update(c, input))
+            .map(|(workspace, capture)| inbox::CaptureResult { workspace, capture })
+    }
+
+    pub fn promote_capture(
+        &mut self,
+        input: inbox::PromoteCaptureInput,
+    ) -> Result<inbox::CaptureResult, CommandError> {
+        self.repository
+            .progress_change(|c| inbox::promote(c, input))
+            .map(|(workspace, capture)| inbox::CaptureResult { workspace, capture })
     }
 
     pub fn update_objective(
@@ -416,30 +415,7 @@ impl WorkspaceService {
         self.discard_preview();
         let (records, source_schema) = parse_import(bytes)?;
         let workspace = self.repository.load()?;
-        if source_schema < 4 && workspace.world.has_history() {
-            return Err(CommandError::new(
-                "unsafe_legacy_import",
-                "An older export cannot replace River Reach history or its accounting. Choose a complete Stage 4 export.",
-            ));
-        }
-        if source_schema < 3 && workspace.study.record_count() > 0 {
-            return Err(CommandError::new(
-                "unsafe_legacy_import",
-                "An older export cannot replace opportunity or study history. Choose a complete Stage 3c export.",
-            ));
-        }
-        if source_schema == 1 && !workspace.progress.grants.is_empty() {
-            return Err(CommandError::new(
-                "unsafe_legacy_import",
-                "A legacy v1 export cannot replace earned reward history. Choose a complete Stage 3b export.",
-            ));
-        }
-        if source_schema < 5 && workspace.daily.has_history(&workspace.objectives) {
-            return Err(CommandError::new(
-                "unsafe_legacy_import",
-                "An older export cannot replace objective organization or checkpoint history. Choose a complete Stage 4.5 export.",
-            ));
-        }
+        workspace.ensure_can_restore(source_schema)?;
         let token = new_id();
         let incoming_counts =
             RecordCounts::from(&records.clone().into_workspace(workspace.generation.clone()));
@@ -464,8 +440,10 @@ impl WorkspaceService {
                 "Legacy v3: complete reward and study history is preserved; River Reach initializes empty. Older files cannot replace any existing River Reach history or accounting.".into()
             } else if source_schema == 4 {
                 "Legacy v4: complete reward, study and River Reach history is preserved; objectives initialize active in stable ID order and checkpoints initialize empty. Older files cannot replace changed objective organization or checkpoint history.".into()
+            } else if source_schema == 5 {
+                "Legacy v5 includes daily Work and checkpoint history. The inbox starts empty. Older files cannot replace existing captures.".into()
             } else {
-                "Complete replacement includes objective lifecycle and priority, factual checkpoints and replay identities, Work, reward history, schedule epochs, frozen study protocols, assignments, outcomes and corrections, exposures, burden, reflections, construction preferences, and all River Reach construction, reservations, spending, layouts, command history, and Chronicle. History absent from this file will be removed. A complete recovery backup is saved first.".into()
+                "Complete replacement includes captures, links, promotions and replay identities, objective lifecycle and priority, factual checkpoints, Work, reward history, schedule epochs, frozen study protocols, assignments, outcomes and corrections, exposures, burden, reflections, construction preferences, and all River Reach construction, reservations, spending, layouts, command history, and Chronicle. History absent from this file will be removed. A complete recovery backup is saved first.".into()
             },
         })
     }
@@ -494,6 +472,48 @@ impl WorkspaceService {
             Ok(result)
         })
     }
+}
+
+// Focus belongs to the caller. Both entry points persist these records through
+// apply_workspace_changes, including the same draft criterion and parent budget.
+pub(crate) fn append_objective(
+    workspace: &mut Workspace,
+    project_id: String,
+    title: String,
+    criterion: String,
+) -> Result<String, CommandError> {
+    valid_id(&project_id)?;
+    text(&title, 500, "Objective title")?;
+    text(&criterion, 2_000, "Criterion")?;
+    if !workspace
+        .projects
+        .iter()
+        .any(|project| project.id == project_id)
+    {
+        return Err(CommandError::invalid("The project does not exist."));
+    }
+    let timestamp = now();
+    let id = new_id();
+    workspace
+        .daily
+        .objectives
+        .push(crate::daily::ObjectivePlanning {
+            objective_id: id.clone(),
+            status: crate::daily::ObjectiveStatus::Active,
+            priority: workspace.daily.objectives.len() as u32,
+            revision: 1,
+            updated_at: timestamp.clone(),
+        });
+    workspace.objectives.push(Objective {
+        id: id.clone(),
+        revision: 1,
+        created_at: timestamp.clone(),
+        updated_at: timestamp,
+        project_id,
+        title,
+        criterion,
+    });
+    Ok(id)
 }
 
 pub(crate) fn apply_saved_work(

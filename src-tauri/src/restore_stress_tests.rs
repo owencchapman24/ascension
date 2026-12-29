@@ -3,6 +3,7 @@ use crate::{
     backup::{self, BackupPhase, BackupState, test_gate},
     daily::*,
     domain::*,
+    inbox::{CreateCaptureInput, PromoteCaptureInput},
     progress::*,
     service::WorkspaceService,
     study::*,
@@ -21,6 +22,7 @@ use std::{
 struct Fixture {
     complete: Vec<u8>,
     reserved: Vec<u8>,
+    promotion: PromoteCaptureInput,
     snapshot_name: String,
     snapshot: Vec<u8>,
 }
@@ -362,12 +364,30 @@ fn fixture() -> Fixture {
         },
     );
     world(&mut service, WorldOperation::CompleteChapter);
+    let created = service
+        .create_capture(CreateCaptureInput {
+            expected_generation: service.load_workspace().unwrap().generation,
+            command_id: new_id(),
+            text: "Review the synthetic result.".into(),
+        })
+        .unwrap();
+    let promotion = PromoteCaptureInput {
+        expected_generation: created.workspace.generation,
+        command_id: new_id(),
+        capture_id: created.capture.id,
+        project_id: project,
+        title: "Review the synthetic result".into(),
+        criterion: "The synthetic checklist is reviewed.".into(),
+    };
+    service.promote_capture(promotion.clone()).unwrap();
     let complete = service.export_bytes().unwrap();
     let w = service.load_workspace().unwrap();
     assert_eq!(w.progress.wallet_bc, 24);
     assert_eq!(w.progress.grants.len(), 6);
     assert_eq!(w.study.assignments.len(), 4);
     assert_eq!(w.daily.checkpoints.len(), 2);
+    assert_eq!(w.inbox.captures.len(), 1);
+    assert_eq!(w.inbox.commands.len(), 2);
     assert!(w.world.chapter.unwrap().completion.is_some());
     drop(service);
     let point = fs::read_dir(&backups)
@@ -383,6 +403,7 @@ fn fixture() -> Fixture {
     Fixture {
         complete,
         reserved,
+        promotion,
         snapshot_name: point.file_name().unwrap().to_string_lossy().into_owned(),
         snapshot: fs::read(point).unwrap(),
     }
@@ -441,10 +462,11 @@ fn twenty_five_fresh_complete_restore_restart_and_recovery_cycles_preserve_all_a
             service
                 .record_checkpoint(w.daily.commands[0].input.clone())
                 .unwrap();
+            service.promote_capture(data.promotion.clone()).unwrap();
             assert_eq!(
                 service.export_bytes().unwrap(),
                 data.complete,
-                "no remint or checkpoint duplication {iteration}"
+                "no remint, checkpoint duplication or repeat promotion {iteration}"
             );
             drop(service);
             assert_sqlite(&database);

@@ -1,9 +1,10 @@
 //! Local, explicit progress acceptance. No client can register a trusted source,
 //! choose an acceptance actor, or supply an issuance amount.
 use crate::domain::{CommandError, MAX_RECORDS, Objective, new_id, now, text, valid_id};
+use crate::storage::json::{changed, db, encode, generation, insert, rows, update};
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 const MAX_REGISTRY_REVISION: u64 = 9_007_199_254_740_991;
@@ -221,17 +222,8 @@ model!(RejectReviewInput {
     reason: String
 });
 
-fn db<T>(value: rusqlite::Result<T>) -> Result<T, CommandError> {
-    value.map_err(|error| {
-        crate::restore_diagnostics::sqlite(&error);
-        CommandError::storage()
-    })
-}
 fn invalid(message: &str) -> CommandError {
     CommandError::invalid(message)
-}
-fn encode<T: Serialize>(value: &T) -> Result<String, CommandError> {
-    serde_json::to_string(value).map_err(|_| CommandError::storage())
 }
 fn hash<T: Serialize>(value: &T) -> Result<String, CommandError> {
     Ok(format!("{:x}", Sha256::digest(encode(value)?.as_bytes())))
@@ -283,25 +275,6 @@ fn refs(ids: &[String]) -> Result<(), CommandError> {
     }
     Ok(())
 }
-fn generation(connection: &Connection, expected: &str) -> Result<(), CommandError> {
-    valid_id(expected)?;
-    let current: String = db(connection.query_row(
-        "SELECT generation FROM workspace_state WHERE singleton=1",
-        [],
-        |row| row.get(0),
-    ))?;
-    if current != expected {
-        return Err(CommandError::conflict());
-    }
-    Ok(())
-}
-fn changed(connection: &Connection) -> Result<(), CommandError> {
-    db(connection.execute(
-        "UPDATE workspace_state SET generation=?1 WHERE singleton=1",
-        [new_id()],
-    ))?;
-    Ok(())
-}
 fn next_registry(connection: &Connection) -> Result<u64, CommandError> {
     let current: i64 = db(connection.query_row(
         "SELECT registry_revision FROM progress_state WHERE singleton=1",
@@ -318,42 +291,6 @@ fn next_registry(connection: &Connection) -> Result<u64, CommandError> {
         [next as i64],
     ))?;
     Ok(next)
-}
-fn insert<T: Serialize>(
-    connection: &Connection,
-    table: &str,
-    id: &str,
-    value: &T,
-) -> Result<(), CommandError> {
-    crate::restore_diagnostics::table_operation("insert", table);
-    db(connection.execute(
-        &format!("INSERT INTO {table}(id,payload) VALUES(?1,?2)"),
-        params![id, encode(value)?],
-    ))?;
-    Ok(())
-}
-fn update<T: Serialize>(
-    connection: &Connection,
-    table: &str,
-    id: &str,
-    value: &T,
-) -> Result<(), CommandError> {
-    crate::restore_diagnostics::table_operation("update", table);
-    if db(connection.execute(
-        &format!("UPDATE {table} SET payload=?2 WHERE id=?1"),
-        params![id, encode(value)?],
-    ))? != 1
-    {
-        return Err(CommandError::storage());
-    }
-    Ok(())
-}
-fn rows<T: DeserializeOwned>(connection: &Connection, table: &str) -> Result<Vec<T>, CommandError> {
-    let mut query = db(connection.prepare(&format!("SELECT payload FROM {table} ORDER BY id")))?;
-    let values = db(query.query_map([], |row| row.get::<_, String>(0)))?;
-    values
-        .map(|value| serde_json::from_str(&db(value)?).map_err(|_| CommandError::storage()))
-        .collect()
 }
 pub(crate) fn read(connection: &Connection) -> Result<ProgressState, CommandError> {
     Ok(ProgressState {

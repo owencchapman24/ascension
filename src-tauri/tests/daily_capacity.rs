@@ -1,4 +1,5 @@
 //! Additive organization must preserve every valid Stage 4 capacity boundary.
+use ascension_lib::inbox::CreateCaptureInput;
 use ascension_lib::{domain::*, service::WorkspaceService};
 use rusqlite::Connection;
 use std::path::Path;
@@ -46,7 +47,7 @@ fn legacy_seed(count: usize, notes: bool) -> Vec<u8> {
 
 fn downgrade_to_stage4_database(path: &Path) {
     let database = Connection::open(path).unwrap();
-    database.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE checkpoint_commands; DROP TABLE work_checkpoints; DROP TABLE objective_planning; PRAGMA user_version=5;").unwrap();
+    database.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE capture_commands; DROP TABLE captures; DROP TABLE checkpoint_commands; DROP TABLE work_checkpoints; DROP TABLE objective_planning; PRAGMA user_version=5;").unwrap();
 }
 
 #[test]
@@ -60,6 +61,7 @@ fn maximum_stage4_objective_count_migrates_and_modern_record_cap_remains_bounded
     let mut legacy = RecordSet::from(&before);
     legacy.schema_version = 4;
     legacy.daily = None;
+    legacy.inbox = None;
     assert_eq!(
         legacy.projects.len()
             + legacy.objectives.len()
@@ -103,6 +105,15 @@ fn maximum_stage4_objective_count_migrates_and_modern_record_cap_remains_bounded
     reopened
         .preview_import(&accepted, "synthetic-modern-boundary.json".into())
         .unwrap();
+    let mut stage_4_5 = modern.clone();
+    stage_4_5.schema_version = 5;
+    stage_4_5.inbox = None;
+    reopened
+        .preview_import(
+            &serde_json::to_vec_pretty(&stage_4_5).unwrap(),
+            "full-v5.json".into(),
+        )
+        .unwrap();
     let mut extra = modern.projects[0].clone();
     extra.id = Uuid::new_v4().to_string();
     modern.projects.push(extra);
@@ -117,6 +128,21 @@ fn maximum_stage4_objective_count_migrates_and_modern_record_cap_remains_bounded
         "invalid_import"
     );
     assert_eq!(reopened.export_bytes().unwrap(), expected);
+    // With three rows free, a capture and its receipt fit. Another capture
+    // would consume two rows and must roll back both writes and the generation.
+    stage_4_5.projects.truncate(stage_4_5.projects.len() - 3);
+    let w = restore(&mut reopened, &serde_json::to_vec(&stage_4_5).unwrap());
+    let create = |w: &Workspace| CreateCaptureInput {
+        expected_generation: w.generation.clone(),
+        command_id: Uuid::new_v4().to_string(),
+        text: "Synthetic boundary capture".into(),
+    };
+    let saved = reopened.create_capture(create(&w)).unwrap().workspace;
+    assert_eq!(
+        reopened.create_capture(create(&saved)).unwrap_err().code,
+        "invalid_input"
+    );
+    assert_eq!(reopened.load_workspace().unwrap(), saved);
 }
 
 #[test]
@@ -129,6 +155,7 @@ fn near_ten_mib_stage4_payload_migrates_without_losing_notes_or_portability() {
     let mut legacy = RecordSet::from(&seeded);
     legacy.schema_version = 4;
     legacy.daily = None;
+    legacy.inbox = None;
     let target = LEGACY_MAX_IMPORT_BYTES - 16;
     let mut remaining = target - serde_json::to_vec_pretty(&legacy).unwrap().len();
     for note in &mut legacy.notes {
