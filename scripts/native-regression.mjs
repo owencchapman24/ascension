@@ -113,10 +113,11 @@ function portableStudy(value) {
   assert.equal(study.manifests.length, 0, 'Use complete exports for study-history comparisons');
   return study;
 }
-const recordSet = value => ({ format: 'ascension-records', schema_version: 7,
+const recordSet = value => ({ format: 'ascension-records', schema_version: 8,
   selected_objective_id: value.selected_objective_id,
   ...Object.fromEntries(['projects', 'objectives', 'actions', 'notes'].map(key => [key, [...value[key]].sort((a, b) => a.id.localeCompare(b.id))])),
-  progress: value.progress, study: portableStudy(value.study), world: value.world, daily: value.daily, inbox: value.inbox, flow: value.flow });
+  progress: value.progress, study: portableStudy(value.study), world: value.world, daily: value.daily, inbox: value.inbox, flow: value.flow,
+  routines: value.routines });
 const counts = value => [...['projects', 'objectives', 'actions', 'notes'].map(key => value[key].length),
   ...['criteria', 'evidence', 'snapshots', 'acceptances', 'corrections', 'grants', 'ledger', 'commands'].map(key => value.progress[key].length), value.progress.wallet_bc,
   ...['epochs','manifests','opportunities','assignments','outcomes','exposures','burdens','reflections'].map(key=>value.study[key].length),
@@ -124,7 +125,8 @@ const counts = value => [...['projects', 'objectives', 'actions', 'notes'].map(k
   value.world.chapter?.queue?.reserved_bc ?? 0, value.world.spending.reduce((sum,row)=>sum+row.amount_bc,0),
   value.world.chapter?.funded_site_count ?? 0, value.world.chapter?.completion ? 1 : 0,
   value.daily.objectives.length, value.daily.checkpoints.length, value.daily.commands.length,
-  value.inbox.captures.length, value.inbox.commands.length, value.flow.steps.length, value.flow.references.length];
+  value.inbox.captures.length, value.inbox.commands.length, value.flow.steps.length, value.flow.references.length,
+  value.routines.definitions.length, value.routines.occurrences.length];
 const emptyProgress = () => ({registry_revision:0,parents:[],slots:[],criteria:[],evidence:[],validators:[],snapshots:[],acceptances:[],corrections:[],grants:[],ledger:[],audit:[],commands:[],wallet_bc:0});
 const backupsRoot = path.join(root, 'profile', 'backups');
 async function backups() {
@@ -174,12 +176,20 @@ const tab = () => key('Tab', 'Tab', 9);
 const enter = () => key('Enter', 'Enter', 13);
 async function clickButton(name) {
   await until(() => evaluate(`Array.from(document.querySelectorAll('button')).some(e => e.textContent.trim() === ${js(name)} && !e.matches(':disabled') && e.getClientRects().length > 0)`), `visible enabled button: ${name}`);
-  const point = await evaluate(`(() => {
+  // On a fresh WebView the first scroll and layout can still be settling.
+  // Wait for a stable hit target before sending either mouse event. Never retry a click.
+  const point = await until(() => evaluate(`(async () => {
     const matches = Array.from(document.querySelectorAll('button')).filter(e => e.textContent.trim() === ${js(name)} && !e.matches(':disabled') && e.getClientRects().length > 0);
     if (matches.length !== 1) throw new Error('Expected one enabled button');
-    matches[0].scrollIntoView({block:'center'});
-    const rect = matches[0].getBoundingClientRect(); return {x:rect.x + rect.width/2,y:rect.y + rect.height/2};
-  })()`);
+    const button = matches[0];
+    button.scrollIntoView({block:'center', behavior:'instant'});
+    const before = button.getBoundingClientRect();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const rect = button.getBoundingClientRect();
+    const x = rect.x + rect.width/2, y = rect.y + rect.height/2;
+    if (before.x !== rect.x || before.y !== rect.y || button.matches(':disabled') || !button.contains(document.elementFromPoint(x,y))) return false;
+    return {x,y};
+  })()`), `stable hit target: ${name}`);
   await client.send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
   await client.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point });
 }

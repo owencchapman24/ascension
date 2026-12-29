@@ -20,6 +20,17 @@ describe("desktop command boundary", () => {
     await expect(client.loadWorkspace()).resolves.toBe(workspace);
     expect(invoke).toHaveBeenCalledWith("load_workspace");
   });
+  it("sends a generation, local date and specific routine slot without any reward command", async () => {
+    const input: client.ChangeRoutineInput = {
+      expected_generation: "current", expected_date: "2026-12-29",
+      change: { kind: "record", routine_id: "routine", period_start: "2026-12-28", slot: 2, status: "done" },
+    };
+    await client.changeRoutine(input);
+    expect(invoke).toHaveBeenCalledWith("change_routine", { input });
+    vi.mocked(isTauri).mockReturnValue(false);
+    await expect(client.changeRoutine(input)).rejects.toThrow("native desktop connection");
+    expect(invoke).toHaveBeenCalledOnce();
+  });
   it("sends only an explicit project flow change for the reviewed objective and generation", async () => {
     const input: client.ChangeFlowInput = { expected_generation: "version", objective_id: "goal",
       change: { kind: "set_status", step_id: null, status: "blocked", blocked_reason: "Waiting for paper" } };

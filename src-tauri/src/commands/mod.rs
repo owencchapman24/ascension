@@ -145,6 +145,17 @@ pub(crate) async fn change_flow(
 }
 
 #[tauri::command]
+pub(crate) async fn change_routine(
+    state: State<'_, AppState>,
+    input: crate::routines::ChangeRoutineInput,
+) -> Result<Workspace, CommandError> {
+    service_task(state.inner().clone(), move |service| {
+        service.change_routine(input)
+    })
+    .await
+}
+
+#[tauri::command]
 pub(crate) async fn create_capture(
     state: State<'_, AppState>,
     input: CreateCaptureInput,

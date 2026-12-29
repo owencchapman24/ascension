@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { dropEmptyRoutines } from './native-routines.mjs';
 
 // Only called inside transactions on closed, synthetic migration fixtures.
 export function dropEmptyFlow(db) {
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 8);
+  dropEmptyRoutines(db);
   for (const table of ['flow_steps', 'flow_references']) {
     assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n, 0);
   }
@@ -40,7 +41,7 @@ async function verifyUpgrade(h, before) {
   } finally { backup.close(); }
   assert.deepEqual(h.durableView(await h.workspace()), h.durableView(previous));
   assert.deepEqual(await h.exportFile('flow-after-migration.json'), before);
-  h.checks.push('The installed v7 to v8 migration backs up existing records, preserves all identities and generation and creates no extra actions');
+  h.checks.push('The installed v7 to v9 migration backs up existing records, preserves all identities and generation and creates no extra actions');
 }
 
 export async function verifyFlow(h, before, timed) {
@@ -198,8 +199,8 @@ export async function verifyFlow(h, before, timed) {
   await h.launch();
   assert.deepEqual(h.durableView(await workspace()), h.durableView(switched));
   assert.equal(await evaluate("document.querySelector('.saved-action h3')?.textContent"), title);
-  const full = await h.exportFile('daily-complete.json');
-  assert.equal(full.schema_version, 7);
+  const full = await h.exportFile('daily-before-routines.json');
+  assert.equal(full.schema_version, 8);
   assert.deepEqual(full.flow, switched.flow);
   assert.deepEqual(full.actions, before.actions.map(action => action.id === previous.id ? current : action));
   assert.deepEqual({ ...full, actions: before.actions, flow: before.flow }, before);
@@ -207,6 +208,7 @@ export async function verifyFlow(h, before, timed) {
 
   const legacy = { ...before, schema_version: 6 };
   delete legacy.flow;
+  delete legacy.routines;
   const legacyPath = path.join(root, 'flow-unsafe-v6.json');
   await writeFile(legacyPath, JSON.stringify(legacy));
   const baseline = await workspace();

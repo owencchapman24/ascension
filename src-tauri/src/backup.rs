@@ -426,7 +426,7 @@ fn inspect_snapshot(path: &Path, day: NaiveDate) -> Result<(Snapshot, RecordSet)
         .map_err(|_| backup_error())?;
     #[cfg(test)]
     test_gate::inventory_reader_pinned();
-    if !matches!(version, 6 | 7 | DB_SCHEMA_VERSION) {
+    if !(6..=DB_SCHEMA_VERSION).contains(&version) {
         return Err(backup_error());
     }
     let check: String = transaction

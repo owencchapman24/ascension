@@ -22,6 +22,7 @@ fn legacy_envelopes_initialize_empty_and_cannot_erase_captures_at_preview_or_com
     let modern = RecordSet::from(&service.load_workspace().unwrap());
     let mut old = modern.clone();
     old.flow = None;
+    old.routines = None;
     let mut envelopes = Vec::new();
     for version in (1..=5).rev() {
         old.schema_version = version;
@@ -73,6 +74,7 @@ fn legacy_envelopes_initialize_empty_and_cannot_erase_captures_at_preview_or_com
     malformed["inbox"] = serde_json::Value::Null;
     assert!(parse_import(&serde_json::to_vec(&malformed).unwrap()).is_err());
     malformed.as_object_mut().unwrap().remove("flow");
+    malformed.as_object_mut().unwrap().remove("routines");
     malformed["schema_version"] = 5.into();
     assert!(parse_import(&serde_json::to_vec(&malformed).unwrap()).is_err());
 }
@@ -137,7 +139,7 @@ fn failed_inbox_migration_rolls_back_ddl_and_preserves_old_data_and_version() {
     drop(service);
     let c = Connection::open(&path).unwrap();
     c.execute_batch(
-        "PRAGMA foreign_keys=OFF; DROP TABLE flow_steps; DROP TABLE flow_references; DROP INDEX flow_action_owner; DROP TABLE capture_commands; DROP TABLE captures; PRAGMA user_version=6;
+        "PRAGMA foreign_keys=OFF; DROP TABLE routine_occurrences; DROP TABLE routine_definitions; DROP TABLE flow_steps; DROP TABLE flow_references; DROP INDEX flow_action_owner; DROP TABLE capture_commands; DROP TABLE captures; PRAGMA user_version=6;
                      CREATE TABLE capture_commands(synthetic TEXT);",
     )
     .unwrap();

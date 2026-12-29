@@ -41,7 +41,7 @@ async function verifyUpgrade(h, before) {
   } finally { copy.close(); }
   assert.equal((await workspace()).generation, generation);
   assert.deepEqual(await exportFile('inbox-after-migration.json'), before);
-  checks.push('Installed v6 to v8 upgrade preserves the populated workspace and generation, saves a readable v6 backup and creates no captures');
+  checks.push('Installed v6 to v9 upgrade preserves the populated workspace and generation, saves a readable v6 backup and creates no captures');
 }
 
 const shortcut = h => h.key(' ', 'Space', 32, 10); // Ctrl + Shift + Space
@@ -234,7 +234,7 @@ export async function verifyInbox(h, before, timed) {
   await verifyInboxReplay(h);
 
   const full = await exportFile('daily-before-flow.json');
-  assert.equal(full.schema_version, 7);
+  assert.equal(full.schema_version, 8);
   assert.deepEqual(full.inbox, promoted.inbox);
   // Removing only the explicitly allowed records from this copy must leave
   // every pre-existing Work, progress, study, and world record unchanged.
@@ -261,6 +261,7 @@ export async function verifyInbox(h, before, timed) {
   const legacy = { ...before, schema_version: 5 };
   delete legacy.inbox;
   delete legacy.flow;
+  delete legacy.routines;
   await writeFile(legacyPath, JSON.stringify(legacy));
   const beforeUnsafe = await workspace();
   await clickButton('Import records');

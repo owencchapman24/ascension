@@ -210,7 +210,7 @@ export async function verifyStudy(h) {
   assert.equal(current.study.assignments.length,4);
   assert.equal(current.study.outcomes.find(e=>e.opportunity_id===interrupted).latency_seconds,null);
   const complete=await exportFile('study-complete.json');
-  const legacy={...complete,schema_version:2};delete legacy.study;delete legacy.world;delete legacy.daily;delete legacy.inbox;delete legacy.flow;
+  const legacy={...complete,schema_version:2};delete legacy.study;delete legacy.world;delete legacy.daily;delete legacy.inbox;delete legacy.flow;delete legacy.routines;
   const legacyPath=path.join(root,'unsafe-stage3b.json');await writeFile(legacyPath,JSON.stringify(legacy));
   await clickButton('Import records');nativeDialog('Preview an Ascension export','Select',legacyPath);
   await until(()=>evaluate("Array.from(document.querySelectorAll('[role=alert]')).some(e=>/study history|opportunity/.test(e.textContent))"),'unsafe v2 import rejected');await ready();

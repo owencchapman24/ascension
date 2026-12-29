@@ -48,7 +48,7 @@ fn legacy_seed(count: usize, notes: bool) -> Vec<u8> {
 
 fn downgrade_to_stage4_database(path: &Path) {
     let database = Connection::open(path).unwrap();
-    database.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE flow_steps; DROP TABLE flow_references; DROP INDEX flow_action_owner; DROP TABLE capture_commands; DROP TABLE captures; DROP TABLE checkpoint_commands; DROP TABLE work_checkpoints; DROP TABLE objective_planning; PRAGMA user_version=5;").unwrap();
+    database.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE routine_occurrences; DROP TABLE routine_definitions; DROP TABLE flow_steps; DROP TABLE flow_references; DROP INDEX flow_action_owner; DROP TABLE capture_commands; DROP TABLE captures; DROP TABLE checkpoint_commands; DROP TABLE work_checkpoints; DROP TABLE objective_planning; PRAGMA user_version=5;").unwrap();
 }
 
 #[test]
@@ -64,6 +64,7 @@ fn maximum_stage4_objective_count_migrates_and_modern_record_cap_remains_bounded
     legacy.daily = None;
     legacy.inbox = None;
     legacy.flow = None;
+    legacy.routines = None;
     assert_eq!(
         legacy.projects.len()
             + legacy.objectives.len()
@@ -111,6 +112,7 @@ fn maximum_stage4_objective_count_migrates_and_modern_record_cap_remains_bounded
     stage_4_5.schema_version = 5;
     stage_4_5.inbox = None;
     stage_4_5.flow = None;
+    stage_4_5.routines = None;
     reopened
         .preview_import(
             &serde_json::to_vec_pretty(&stage_4_5).unwrap(),
@@ -186,6 +188,7 @@ fn near_ten_mib_stage4_payload_migrates_without_losing_notes_or_portability() {
     legacy.daily = None;
     legacy.inbox = None;
     legacy.flow = None;
+    legacy.routines = None;
     let target = LEGACY_MAX_IMPORT_BYTES - 16;
     let mut remaining = target - serde_json::to_vec_pretty(&legacy).unwrap().len();
     for note in &mut legacy.notes {

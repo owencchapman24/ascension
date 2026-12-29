@@ -11,6 +11,7 @@ import Modal from "./Modal";
 import CaptureDialog, { RelatedCaptures } from "./work/CaptureDialog";
 import FlowDialog, { StepStatus } from "./work/FlowDialog";
 import ContextDialog from "./work/ContextDialog";
+import RoutineDialog from "./work/RoutineDialog";
 import { savedWorkVersion } from "./work/flow";
 import "./App.css";
 
@@ -79,6 +80,7 @@ function App() {
   const [view, setView] = useState<"work" | "world" | "chronicle">("work");
   const [inbox, setInbox] = useState<{ quick: boolean; launcher: HTMLElement } | null>(null);
   const [flow, setFlow] = useState<{ objective: Objective; launcher: HTMLElement } | null>(null);
+  const [routineLauncher, setRoutineLauncher] = useState<HTMLElement | null>(null);
   const [contextLauncher, setContextLauncher] = useState<HTMLElement | null>(null);
   const [worldVisited, setWorldVisited] = useState(false);
   const [progressEpoch, setProgressEpoch] = useState(0);
@@ -107,7 +109,7 @@ function App() {
   const lastCheckpoint = workspace?.daily.checkpoints.filter((item) => item.objective_id === selected?.id).slice(-1)[0];
   const lastConfirmed = [action?.updated_at, note?.updated_at, lastCheckpoint?.recorded_at].filter((value): value is string => !!value).sort().reverse()[0];
   const activeStudy = workspace?.study.manifests.find((item) => item.status === "active");
-  const canOpenTools = !!workspace && view === "work" && !inbox && !flow && !contextLauncher && !editor && !guard && !preview
+  const canOpenTools = !!workspace && view === "work" && !inbox && !flow && !contextLauncher && !routineLauncher && !editor && !guard && !preview
     && !busy && !worldBusy && !worldModal && !dailyDirty && !progressDirty && !studyDirty;
 
   function openInbox(quick: boolean, launcher: HTMLElement) {
@@ -260,7 +262,7 @@ function App() {
 
   return (
     <>
-    <main className="work-shell" inert={!!inbox || !!flow || !!contextLauncher}>
+    <main className="work-shell" inert={!!inbox || !!flow || !!contextLauncher || !!routineLauncher}>
       <header className="app-header">
         <div><p className="eyebrow">Your local workspace</p><h1>Ascension</h1></div>
         <span className="local-label">Stored on this device</span>
@@ -270,6 +272,8 @@ function App() {
         <button type="button" disabled={worldModal || !!guard || !!preview} className={view === "world" ? "" : "secondary"} aria-current={view === "world" ? "page" : undefined} onClick={() => { setView("world"); setWorldVisited(true); }}>World</button>
         <button type="button" disabled={worldModal || !!guard || !!preview} className={view === "chronicle" ? "" : "secondary"} aria-current={view === "chronicle" ? "page" : undefined} onClick={() => { setView("chronicle"); setWorldVisited(true); }}>Chronicle</button>
         {view === "work" && <div className="capture-controls">
+          <button type="button" className="secondary" aria-haspopup="dialog" disabled={!canOpenTools}
+            onClick={(event) => { setRoutineLauncher(event.currentTarget); setNotice(""); }}>Routines</button>
           <button type="button" className="secondary" disabled={!canOpenTools} onClick={(event) => openInbox(false, event.currentTarget)}>Inbox</button>
           <button type="button" className="secondary" id="quick-capture" disabled={!canOpenTools} aria-keyshortcuts="Control+Shift+Space"
             title="Ctrl+Shift+Space" onClick={(event) => openInbox(true, event.currentTarget)}>Quick capture</button>
@@ -472,7 +476,7 @@ function App() {
             <caption>Record counts</caption>
             <thead><tr><th scope="col">Records</th><th scope="col">Local</th><th scope="col">Incoming</th></tr></thead>
             <tbody>
-              {(["projects", "objectives", "actions", "notes", "criteria", "evidence", "snapshots", "acceptances", "corrections", "grants", "ledger", "commands", "wallet_bc", "schedule_epochs", "study_manifests", "opportunities", "assignments", "outcome_events", "exposures", "burdens", "reflections", "world_commands", "world_spends", "world_buildings", "world_reserved_bc", "world_spent_bc", "world_funded_sites", "world_endings", "objective_planning", "checkpoints", "checkpoint_commands", "captures", "capture_commands", "flow_steps", "flow_references"] as const).map((key) => (
+              {(["projects", "objectives", "actions", "notes", "criteria", "evidence", "snapshots", "acceptances", "corrections", "grants", "ledger", "commands", "wallet_bc", "schedule_epochs", "study_manifests", "opportunities", "assignments", "outcome_events", "exposures", "burdens", "reflections", "world_commands", "world_spends", "world_buildings", "world_reserved_bc", "world_spent_bc", "world_funded_sites", "world_endings", "objective_planning", "checkpoints", "checkpoint_commands", "captures", "capture_commands", "flow_steps", "flow_references", "routine_definitions", "routine_occurrences"] as const).map((key) => (
                 <tr key={key}>
                   <th scope="row">{key === "wallet_bc" ? "Build Credits" : (key[0].toUpperCase() + key.slice(1)).replace(/_/g, " ")}</th>
                   <td>{preview.current_counts[key]}</td><td>{preview.incoming_counts[key]}</td>
@@ -506,6 +510,8 @@ function App() {
       )}
     </main>
     {flow && workspace && <FlowDialog {...flow} workspace={workspace} busy={busy} run={perform} onWorkspace={adopt} onClose={() => setFlow(null)} />}
+    {routineLauncher && workspace && <RoutineDialog launcher={routineLauncher} workspace={workspace} busy={busy}
+      run={perform} onWorkspace={adopt} onClose={() => setRoutineLauncher(null)} />}
     {contextLauncher && workspace && <ContextDialog launcher={contextLauncher} workspace={workspace} busy={busy}
       run={perform} onWorkspace={adopt} onClose={() => setContextLauncher(null)} />}
     {inbox && workspace && <CaptureDialog {...inbox} workspace={workspace} busy={busy} run={perform} onWorkspace={adopt}
