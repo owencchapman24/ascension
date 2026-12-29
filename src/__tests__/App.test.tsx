@@ -20,6 +20,7 @@ const secondId = "00000000-0000-4000-8000-000000000005";
 const generation = "00000000-0000-4000-8000-000000000010";
 const metadata = { revision: 1, created_at: "2026-10-16T12:00:00.000Z", updated_at: "2026-10-16T12:00:00.000Z" };
 const saved: Workspace = {
+  inbox: { captures: [], commands: [] },
   daily: { objectives: [{ objective_id: objectiveId, status: "active", priority: 0, revision: 1, updated_at: metadata.updated_at }, { objective_id: secondId, status: "active", priority: 1, revision: 1, updated_at: metadata.updated_at }], checkpoints: [], commands: [] },
   world: { chapter: null, spending: [], commands: [] },
   study: emptyStudy,
@@ -30,7 +31,7 @@ const saved: Workspace = {
   notes: [{ ...metadata, id: "00000000-0000-4000-8000-000000000004", objective_id: objectiveId, text: "Compare the sunny corner next time." }],
   progress: emptyProgress,
 };
-const progressCounts = { criteria: 1, evidence: 2, snapshots: 1, acceptances: 1, corrections: 0, grants: 1, ledger: 1, commands: 1, wallet_bc: 4, opportunities: 0, assignments: 0, outcome_events: 0, study_manifests: 0, schedule_epochs: 0, exposures: 0, burdens: 0, reflections: 0, world_commands: 0, world_spends: 0, world_buildings: 0, world_reserved_bc: 0, world_spent_bc: 0, world_funded_sites: 0, world_endings: 0, objective_planning: 2, checkpoints: 0, checkpoint_commands: 0 };
+const progressCounts = { criteria: 1, evidence: 2, snapshots: 1, acceptances: 1, corrections: 0, grants: 1, ledger: 1, commands: 1, wallet_bc: 4, opportunities: 0, assignments: 0, outcome_events: 0, study_manifests: 0, schedule_epochs: 0, exposures: 0, burdens: 0, reflections: 0, world_commands: 0, world_spends: 0, world_buildings: 0, world_reserved_bc: 0, world_spent_bc: 0, world_funded_sites: 0, world_endings: 0, objective_planning: 2, checkpoints: 0, checkpoint_commands: 0, captures: 0, capture_commands: 0 };
 const incoming: ImportPreview = { token: "00000000-0000-4000-8000-000000000020", generation, file_name: "sample-records.json", schema_version: 2,
   warning: "Complete replacement includes accepted progress and reward history.", current_counts: { projects: 1, objectives: 2, actions: 1, notes: 1, ...progressCounts }, incoming_counts: { projects: 2, objectives: 3, actions: 2, notes: 0, ...progressCounts, wallet_bc: 2 } };
 
@@ -411,11 +412,14 @@ describe("Work", () => {
 
   it("keeps keyboard focus in the import dialog while restoration is pending", async () => {
     let finish!: (value: api.RestoreResult) => void;
-    vi.mocked(api.previewImport).mockResolvedValue(incoming);
+    vi.mocked(api.previewImport).mockResolvedValue({ ...incoming, schema_version: 6,
+      incoming_counts: { ...incoming.incoming_counts, captures: 3, capture_commands: 4 } });
     vi.mocked(api.restoreImport).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
     const user = userEvent.setup({ delay: null }); await ready();
     await user.click(screen.getByRole("button", { name: "Import records" }));
     const dialog = await screen.findByRole("dialog", { name: "Review import" });
+    expect(within(dialog).getByRole("row", { name: "Captures 0 3" })).toBeVisible();
+    expect(within(dialog).getByRole("row", { name: "Capture commands 0 4" })).toBeVisible();
     const cancel = within(dialog).getByRole("button", { name: "Cancel import" });
     const replace = within(dialog).getByRole("button", { name: "Replace local records" });
     expect(cancel).toHaveFocus();
@@ -450,7 +454,7 @@ describe("Work", () => {
     vi.mocked(api.createObjective).mockResolvedValue(withObjective);
     vi.mocked(api.saveWork).mockResolvedValue(withWork);
     const user = userEvent.setup({ delay: null }); await ready();
-    for (let index = 0; index < 4; index += 1) await user.tab();
+    for (let index = 0; index < 6; index += 1) await user.tab();
     expect(screen.getByRole("button", { name: "Create your first project" })).toHaveFocus();
     await user.keyboard("{Enter}"); expect(screen.getByLabelText("Project name")).toHaveFocus();
     await user.keyboard(`${saved.projects[0].title}{Enter}`);

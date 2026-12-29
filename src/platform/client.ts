@@ -17,7 +17,34 @@ export interface Workspace {
   study: StudyView;
   world: WorldState;
   daily: DailyState;
+  inbox: { captures: Capture[]; commands: CaptureCommand[] };
 }
+export interface Capture extends RecordMetadata {
+  create_command_id: string;
+  promotion_command_id: string | null;
+  original_text: string;
+  text: string;
+  completed: boolean;
+  archived: boolean;
+  linked_objective_id: string | null;
+  promoted_objective_id: string | null;
+}
+export interface CaptureCommand extends GenerationInput {
+  id: string;
+  capture_id: string;
+  digest: string;
+  input: { kind: "create"; text: string }
+    | { kind: "promote"; project_id: string; title: string; criterion: string; objective_id: string };
+}
+export interface CreateCaptureInput extends GenerationInput { command_id: string; text: string }
+export interface PromoteCaptureInput extends ObjectiveInput { command_id: string; capture_id: string }
+export type CaptureChange =
+  | { kind: "edit"; text: string }
+  | { kind: "complete"; completed: boolean }
+  | { kind: "archive"; archived: boolean }
+  | { kind: "link"; objective_id: string | null };
+export interface UpdateCaptureInput extends GenerationInput { capture_id: string; change: CaptureChange }
+export interface CaptureResult { workspace: Workspace; capture: Capture }
 export type ObjectiveStatus = "active" | "paused" | "archived";
 export interface ObjectiveOrganization { objective_id: string; status: ObjectiveStatus; priority: number; revision: number; updated_at: string }
 export interface WorkCheckpoint {
@@ -75,7 +102,7 @@ export interface ProgressState {
   grants: RewardGrant[]; ledger: LedgerEntry[]; audit: AuditEvent[]; commands: CommittedCommand[]; wallet_bc: number;
 }
 export interface SettlementResult { acceptance_id: string; grant_id: string | null; issued_bc: number; balance_bc: number; retained_reward: boolean }
-export interface RecordCounts { projects: number; objectives: number; actions: number; notes: number; criteria: number; evidence: number; snapshots: number; acceptances: number; corrections: number; grants: number; ledger: number; commands: number; wallet_bc: number; opportunities: number; assignments: number; outcome_events: number; study_manifests: number; schedule_epochs: number; exposures: number; burdens: number; reflections: number; world_commands: number; world_spends: number; world_buildings: number; world_reserved_bc: number; world_spent_bc: number; world_funded_sites: number; world_endings: number; objective_planning: number; checkpoints: number; checkpoint_commands: number }
+export interface RecordCounts { projects: number; objectives: number; actions: number; notes: number; criteria: number; evidence: number; snapshots: number; acceptances: number; corrections: number; grants: number; ledger: number; commands: number; wallet_bc: number; opportunities: number; assignments: number; outcome_events: number; study_manifests: number; schedule_epochs: number; exposures: number; burdens: number; reflections: number; world_commands: number; world_spends: number; world_buildings: number; world_reserved_bc: number; world_spent_bc: number; world_funded_sites: number; world_endings: number; objective_planning: number; checkpoints: number; checkpoint_commands: number; captures: number; capture_commands: number }
 export interface ExportResult { file_name: string }
 export interface BackupStatus { state: "checking" | "idle" | "running" | "ready" | "warning"; latest_successful_day: string | null; snapshot_count: number; warning: string | null }
 export interface ImportPreview {
@@ -122,6 +149,9 @@ async function command<T>(name: string, input?: object): Promise<T> {
 }
 
 export const loadWorkspace = () => command<Workspace>("load_workspace");
+export const createCapture = (input: CreateCaptureInput) => command<CaptureResult>("create_capture", input);
+export const updateCapture = (input: UpdateCaptureInput) => command<CaptureResult>("update_capture", input);
+export const promoteCapture = (input: PromoteCaptureInput) => command<CaptureResult>("promote_capture", input);
 export const loadWorld = () => command<WorldView>("load_world");
 export const previewWorld = (input: WorldPreviewInput) => command<WorldPreview>("preview_world", input);
 export const worldCommand = (input: WorldCommandInput) => command<{ workspace: Workspace; result: WorldCommandResult }>("world_command", input);

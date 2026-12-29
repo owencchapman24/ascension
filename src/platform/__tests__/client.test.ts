@@ -20,6 +20,22 @@ describe("desktop command boundary", () => {
     await expect(client.loadWorkspace()).resolves.toBe(workspace);
     expect(invoke).toHaveBeenCalledWith("load_workspace");
   });
+  it("keeps the inbox command boundary typed and preserves command identities", async () => {
+    const create = { expected_generation: "generation", command_id: "create", text: "Check samples" };
+    await client.createCapture(create);
+    expect(invoke).toHaveBeenLastCalledWith("create_capture", { input: create });
+    const edit = { expected_generation: "generation", capture_id: "capture", change: { kind: "link" as const, objective_id: null } };
+    await client.updateCapture(edit);
+    expect(invoke).toHaveBeenLastCalledWith("update_capture", { input: edit });
+    const promote = { expected_generation: "generation", command_id: "promote", capture_id: "capture", project_id: "project", title: "Label samples", criterion: "All five bear labels" };
+    await client.promoteCapture(promote);
+    expect(invoke).toHaveBeenLastCalledWith("promote_capture", { input: promote });
+    vi.mocked(isTauri).mockReturnValue(false);
+    await expect(client.createCapture(create)).rejects.toThrow("native desktop connection");
+    await expect(client.updateCapture(edit)).rejects.toThrow("native desktop connection");
+    await expect(client.promoteCapture(promote)).rejects.toThrow("native desktop connection");
+    expect(invoke).toHaveBeenCalledTimes(3);
+  });
   it("uses explicit daily commands and keeps checkpoint replay identities intact", async () => {
     const status = { expected_generation: "generation", objective_id: "objective", status: "paused" as const };
     await client.setObjectiveStatus(status); expect(invoke).toHaveBeenLastCalledWith("set_objective_status", { input: status });
