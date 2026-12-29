@@ -2,6 +2,8 @@
 
 Ascension is a Windows-first, local-first workspace for resuming a concrete next action. [Stage 3b](docs/specs/STAGE_3B.md) adds prospective criteria, evidence, local acceptance, corrections, and fictional Build Credits. [Stage 3c](docs/specs/STAGE_3C.md) adds optional work opportunities, personal-study infrastructure, and a fixed restoration scene. [Stage 4](docs/specs/STAGE_4.md) adds River Reach, one optional strategy chapter of The Beacon Commonwealth. It requires no AI, account, or network service.
 
+[Stage 4.9](docs/specs/STAGE_4_9.md) helps you find unfinished edits, check a conflict and recover from a failed refresh. See the [Windows verification notes](docs/implementation/STAGE_4_9_VERIFICATION.md).
+
 [Stage 4.8](docs/specs/STAGE_4_8.md) adds a steward, a settlement journal and optional feedback about queued buildings. See the [Stage 4.8 verification notes](docs/implementation/STAGE_4_8_VERIFICATION.md).
 
 [Stage 4.7](docs/specs/STAGE_4_7.md) adds optional scheduled routines and weekly targets to Work. See the [Stage 4.7 verification notes](docs/implementation/STAGE_4_7_VERIFICATION.md).
@@ -31,9 +33,18 @@ The accepted stack is React + TypeScript + Vite, a Tauri 2 desktop shell, and pr
 - [ADR-0010 — previewed plain-text handoff](docs/decisions/ADR-0010-context-handoff.md)
 - [ADR-0011 — routine periods and occurrence identity](docs/decisions/ADR-0011-routine-periods.md)
 - [ADR-0012 — Commonwealth identity and discoveries](docs/decisions/ADR-0012-commonwealth-identity.md)
+- [ADR-0013 — draft safety and recovery after a conflict](docs/decisions/ADR-0013-draft-safety.md)
 - [Record, command, and interchange contracts](contracts/README.md)
 
 The [contract](contracts/README.md) describes database migration v10, complete interchange v9 and compatibility with v1–v8 files.
+
+## Return to an unfinished edit
+
+Use **Resume Work draft** or **Resume layout draft** above the current view to go back to an editor. If you have both open, reloading or replacing the records lists both drafts. Choose **Keep editing** or press Escape to keep them.
+
+After a conflict while editing an existing project, objective or next action, **Check saved version** reads the latest records and leaves your text in place. If the original is unchanged, review the draft and save again. If the original changed, copy anything you need before closing the draft. In World, **Retry preview** checks your placements again. If a save succeeded but the province failed to load, use **Reload province** to see what was saved.
+
+Drafts live in the open window. Save before closing the app. Exports and recovery copies contain only committed records.
 
 ## Save a thought
 
@@ -179,6 +190,6 @@ Modern imports and saved workspaces are bounded to 12 MiB and 12,500 records acr
 
 ## Repository safety and contribution scope
 
-Follow [AGENTS.md](AGENTS.md). Use synthetic records in fixtures and diagnostics. Keep personal work, credentials, database files, runtime backups, installer output, and private exports out of Git. The [CI setup](docs/implementation/CI_SETUP.md) defines read-only pull-request checks for the frontend and Windows Rust suites. Installed Windows verification runs separately on a local machine. There is no release automation, and local build commands do not push or publish anything. Product scope expansion beyond Stage 4.8 requires separate owner authorization.
+Follow [AGENTS.md](AGENTS.md). Use synthetic records in fixtures and diagnostics. Keep personal work, credentials, database files, runtime backups, installer output, and private exports out of Git. The [CI setup](docs/implementation/CI_SETUP.md) defines read-only pull-request checks for the frontend and Windows Rust suites. Installed Windows verification runs separately on a local machine. There is no release automation, and local build commands do not push or publish anything. Product scope expansion beyond Stage 4.9 requires separate owner authorization.
 
 Restore replaces the workspace. Archiving hides work and factual correction preserves earlier accounts. See the [release and recovery guidance](docs/implementation/RELEASE_AND_RECOVERY.md) before any normal-profile upgrade.

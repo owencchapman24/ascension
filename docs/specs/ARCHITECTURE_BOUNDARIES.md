@@ -1,5 +1,7 @@
 # Ascension architecture boundaries
 
+[Stage 4.9](STAGE_4_9.md) keeps the original inputs for open editors in memory. A refresh can change the saved workspace while a draft remains available to copy. The interface checks for conflicting changes and ignores superseded reads. Only existing Rust commands can commit an edit, restore records or spend credits. See [ADR-0013](../decisions/ADR-0013-draft-safety.md).
+
 [Stage 4.8](STAGE_4_8.md) adds a single optional steward in database v10 and export v9. Rust validates generation, study availability and appearance on save. World derives keepsakes from permanent site funding and the original ending. Work can display committed issuance and the remaining blueprint cost on request. Neither view can award, reserve, spend or change evidence through these features. See [ADR-0012](../decisions/ADR-0012-commonwealth-identity.md).
 
 [Stage 4.7](STAGE_4_7.md) adds routines with calendar dates and weekly counts. The renderer projects the current period. Rust validates it inside the same transaction as the generation check and occurrence write. Routine history belongs to the private workspace, complete export v8 and database v9. It has no evidence, study, currency or World authority. See [ADR-0011](../decisions/ADR-0011-routine-periods.md).
