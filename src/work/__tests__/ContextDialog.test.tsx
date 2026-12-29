@@ -223,16 +223,23 @@ describe("Copy project context", () => {
     expect(preview().value).not.toMatch(/Seed diagram|Replaced location/);
   });
 
-  it("offers only selected references beyond the first group and keeps an empty checkpoint list optional", async () => {
-    const references = Array.from({ length: 11 }, (_, n) => ({ ...reference, id: id(600 + n), label: "Sketch " + (n + 1), location: "Page " + (n + 1) }));
+  it("focuses newly shown references and previews only keyboard selections without requiring a checkpoint", async () => {
+    const references = Array.from({ length: 21 }, (_, n) => ({ ...reference, id: id(600 + n), label: "Sketch " + (n + 1), location: "Page " + (n + 1) }));
     const { user, write } = await open({ ...progressWorkspace, flow: { steps: [], references } });
     expect(dialog().queryByRole("combobox")).toBeNull();
     expect(dialog().getAllByRole("checkbox")).toHaveLength(10);
-    await user.click(control("Show more references"));
-    await user.click(dialog().getByRole("checkbox", { name: /Sketch 11/ }));
+    control("Show more references").focus();
+    await user.keyboard("{Enter}");
+    expect(dialog().getByRole("checkbox", { name: /Sketch 11/ })).toHaveFocus();
+    await user.keyboard(" ");
+    control("Show more references").focus();
+    await user.keyboard("{Enter}");
+    expect(dialog().getByRole("checkbox", { name: /Sketch 21/ })).toHaveFocus();
+    await user.tab();
+    expect(control("Preview context")).toHaveFocus();
     await user.click(control("Preview context"));
     expect(preview().value).toContain("Sketch 11\n    Page 11");
-    expect(preview().value).not.toMatch(/Sketch 10|Recent checkpoint/);
+    expect(preview().value).not.toMatch(/Sketch 10|Sketch 21|Recent checkpoint/);
     expect(write).not.toHaveBeenCalled();
   });
 

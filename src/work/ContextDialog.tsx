@@ -14,6 +14,7 @@ interface Props {
 }
 
 const initial: ContextSelection = { checkpointId: null, constraints: "", referenceIds: [] };
+const referencePageSize = 10;
 
 function snapshot(workspace: api.Workspace) {
   return { generation: workspace.generation, source: contextSource(workspace) };
@@ -30,17 +31,22 @@ export default function ContextDialog({ workspace, launcher, busy, run, onWorksp
   const stale = useMemo(() => original !== current && !unchanged(original, current), [original, current]);
   const { source } = original;
   const [selection, setSelection] = useState(initial);
-  const [limit, setLimit] = useState(10);
+  const [limit, setLimit] = useState(referencePageSize);
   const [preview, setPreview] = useState("");
   const [copied, setCopied] = useState(false);
   const [discard, setDiscard] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const output = useRef<HTMLTextAreaElement>(null);
+  const firstNewReference = useRef<HTMLInputElement>(null);
   const closeControl = useRef<HTMLButtonElement>(null);
   const dirty = !!selection.constraints && !copied;
   const length = [...selection.constraints].length;
   const selected = new Set(selection.referenceIds);
+
+  useEffect(() => {
+    if (limit > referencePageSize) firstNewReference.current?.focus();
+  }, [limit]);
 
   useEffect(() => {
     if (copied && !busy) closeControl.current?.focus();
@@ -68,7 +74,7 @@ export default function ContextDialog({ workspace, launcher, busy, run, onWorksp
     if (!current.source || current.source.objectiveId !== source?.objectiveId) return;
     setOriginal(current);
     setSelection({ ...initial, constraints: selection.constraints });
-    setLimit(10); edit();
+    setLimit(referencePageSize); edit();
     setNotice("Saved action refreshed. Review your constraints and choose any extras again.");
   }
 
@@ -176,14 +182,15 @@ export default function ContextDialog({ workspace, launcher, busy, run, onWorksp
         {source.references.length > 0 && <fieldset className="optional-controls context-choice">
           <legend>References <span className="muted">· {selected.size} selected</span></legend>
           <div className="context-references">
-            {source.references.slice(0, limit).map((item) => <label className="check-label" key={item.id}>
+            {source.references.slice(0, limit).map((item, index) => <label className="check-label" key={item.id}>
               <input type="checkbox" id={"context-reference-" + item.id} checked={selected.has(item.id)}
+                ref={index === limit - referencePageSize ? firstNewReference : undefined}
                 onChange={(event) => change({ referenceIds: event.target.checked
                   ? [...selection.referenceIds, item.id] : selection.referenceIds.filter((id) => id !== item.id) })} />
               <span className="preserve-text"><strong>{item.label}</strong><span className="muted">{item.location}</span></span>
             </label>)}
             {source.references.length > limit && <button type="button" className="text-button small"
-              onClick={() => setLimit(limit + 10)}>Show more references</button>}
+              onClick={() => setLimit(limit + referencePageSize)}>Show more references</button>}
           </div>
         </fieldset>}
       </fieldset>
