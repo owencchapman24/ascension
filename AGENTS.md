@@ -10,7 +10,11 @@ This is a **public** repository for a Windows-first, local-first productivity ap
 - Do not access APIs, cloud accounts, external project directories, connectors, or files other than normal public dependency registries without explicit approval.
 - Do not add Actions workflows until tests exist and the workflow is deliberately reviewed for permissions, secrets, trigger scope, and artifact retention. Public runners still have concurrency, storage and security considerations.
 
-## Current goal — Stage 4.6B
+## Current goal — Stage 4.6C
+
+[Context Handoff](docs/specs/STAGE_4_6C.md) follows the Stage 4.6B merge at `8e2b06e` on `feat/stage-4-6c-context-handoff`. See [ADR-0010](docs/decisions/ADR-0010-context-handoff.md). Keep copying explicit and limited to the previewed text. Use synthetic records, isolated Windows profiles and a simulated clipboard for automated checks. Preserve Work, Project Flow, history, recovery and reward boundaries. Keep implementation local. Tool integrations, routines, normal-profile upgrades and publication are separate decisions.
+
+## Historical Stage 4.6B scope
 
 Stage 4.6B adds [Project Flow](docs/specs/STAGE_4_6B.md) on `feat/stage-4-6b-project-flow`, based on the Stage 4.6A merge at `9729c56`. Read [ADR-0009](docs/decisions/ADR-0009-project-flow.md) before changing action selection. The existing saved action remains authoritative. Preserve earlier checkpoints, opportunities, Inbox records, recovery safeguards and reward boundaries. Keep work local, with isolated synthetic Windows verification. Context handoff, routines, game expansion, real studies, normal-profile upgrades and publication are separate decisions.
 
@@ -53,4 +57,4 @@ Do **not** add AI, API calls, broad project-file scanning, cloud sync, accounts,
 
 ## Working method
 
-Inspect `git status` and the environment first. Report missing Node/npm, Rust MSVC, Windows C++ Build Tools or WebView2 before requesting changes. Use pinned compatible dependencies and commit lockfiles. Make small, tested, reviewable commits; record test commands and real results. If a framework/toolchain change is necessary, propose the smallest alternative and request approval before switching. Maintain an architectural decision record for any departure from these constraints. **Stop at Stage 4.6B and request approval before expanding scope.**
+Inspect `git status` and the environment first. Report missing Node/npm, Rust MSVC, Windows C++ Build Tools or WebView2 before requesting changes. Use pinned compatible dependencies and commit lockfiles. Make small, tested, reviewable commits; record test commands and real results. If a framework/toolchain change is necessary, propose the smallest alternative and request approval before switching. Maintain an architectural decision record for any departure from these constraints. **Stop at Stage 4.6C and request approval before expanding scope.**
