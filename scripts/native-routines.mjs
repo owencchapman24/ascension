@@ -152,6 +152,13 @@ export async function verifyRoutines(h, before, timed) {
   assert.equal(await evaluate(`Array.from(document.querySelectorAll('.routine-history li'))
     .filter(e => e.textContent.includes(${JSON.stringify(weeklyTitle)})).length`), 2);
   await shot('routines-history.png');
+  await evaluate("document.querySelector('.routine-history li:last-child').focus()");
+  assert.ok(await evaluate("document.activeElement.matches('.routine-history li:last-child')"));
+  await key('Tab', 'Tab', 9);
+  await until(() => evaluate("document.activeElement.textContent.trim() === 'Current'"), 'Tab wraps from the last history row');
+  await key('Tab', 'Tab', 9, 8);
+  await until(() => evaluate("document.activeElement.textContent.trim() === 'Close routines'"), 'Shift+Tab wraps within History');
+  checks.push('Tab from the final programmatically focused history row and Shift+Tab from Current stay inside the routines dialog.');
   await keyboard('Close routines', '[role=dialog]');
   await until(() => evaluate("!document.querySelector('[role=dialog]') && document.activeElement.textContent.trim() === 'Routines'"), 'launcher focus restored');
   assert.deepEqual(durableView(await workspace()), durableView(resumed));
