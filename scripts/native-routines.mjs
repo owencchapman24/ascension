@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { dropEmptyIdentity } from './native-identity.mjs';
 
 // Only used in a transaction on a closed synthetic migration fixture.
 export function dropEmptyRoutines(db) {
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 9);
+  dropEmptyIdentity(db);
   for (const table of ['routine_occurrences', 'routine_definitions']) {
     assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n, 0);
   }
@@ -39,7 +40,7 @@ async function verifyUpgrade(h, before) {
   } finally { backup.close(); }
   assert.deepEqual(h.durableView(await h.workspace()), prior);
   assert.deepEqual(await h.exportFile('routines-after-migration.json'), before);
-  h.checks.push('Installed migration from v8 to v9 preserves the complete export and generation, backs up Project Flow and creates no routines');
+  h.checks.push('Installed migration from v8 to v10 preserves the complete export and generation, backs up Project Flow and creates no routines');
 }
 
 const row = id => `[data-routine-id="${id}"]`;
@@ -159,17 +160,17 @@ export async function verifyRoutines(h, before, timed) {
   await h.closeApplication();
   await h.launch();
   assert.deepEqual(durableView(await workspace()), durableView(resumed));
-  const full = await h.exportFile('daily-complete.json');
-  assert.equal(full.schema_version, 8);
+  const full = await h.exportFile('daily-before-identity.json');
+  assert.equal(full.schema_version, 9);
   assert.deepEqual(full.routines, resumed.routines);
   assert.deepEqual({ ...full, routines: before.routines }, before);
-  checks.push('Offline restart and v8 export preserve all routines and occurrences without changing Work, progress, study or World data.');
+  checks.push('Offline restart and v9 export preserve all routines and occurrences without changing Work, progress, study or World data.');
 
   const reversed = structuredClone(full);
   const [earlier, later] = entries(reversed, weekly.id);
   earlier.recorded_on = new Date(Date.parse(earlier.period_start) + 86_400_000).toISOString().slice(0, 10);
   later.recorded_on = later.period_start;
-  const reversedPath = path.join(h.root, 'routines-reversed-v8.json');
+  const reversedPath = path.join(h.root, 'routines-reversed-v9.json');
   await writeFile(reversedPath, JSON.stringify(reversed));
   await h.clickButton('Import records');
   h.nativeDialog('Preview an Ascension export', 'Select', reversedPath);
@@ -177,10 +178,11 @@ export async function verifyRoutines(h, before, timed) {
   await h.ready();
   assert.equal(await evaluate("!!document.querySelector('[role=dialog]')"), false);
   assert.deepEqual(durableView(await workspace()), durableView(resumed));
-  checks.push('A v8 file with weekly slots dated in reverse order fails before replacement and leaves the original history intact.');
+  checks.push('A v9 file with weekly slots dated in reverse order fails before replacement and leaves the original history intact.');
 
   const legacy = { ...before, schema_version: 7 };
   delete legacy.routines;
+  delete legacy.identity;
   const legacyPath = path.join(h.root, 'routines-unsafe-v7.json');
   await writeFile(legacyPath, JSON.stringify(legacy));
   await h.clickButton('Import records');

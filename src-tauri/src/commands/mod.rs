@@ -145,6 +145,17 @@ pub(crate) async fn change_flow(
 }
 
 #[tauri::command]
+pub(crate) async fn save_steward(
+    state: State<'_, AppState>,
+    input: crate::identity::Object<crate::identity::SaveStewardInput>,
+) -> Result<Workspace, CommandError> {
+    service_task(state.inner().clone(), move |service| {
+        service.save_steward(input.0)
+    })
+    .await
+}
+
+#[tauri::command]
 pub(crate) async fn change_routine(
     state: State<'_, AppState>,
     input: crate::routines::ChangeRoutineInput,

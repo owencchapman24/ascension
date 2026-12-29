@@ -939,7 +939,10 @@ pub(crate) fn restore(c: &Connection, state: &WorldState) -> Result<(), CommandE
     Ok(())
 }
 fn allowed(c: &Connection) -> Result<(), CommandError> {
-    let study = crate::study::read(c)?;
+    ensure_available(&crate::study::read(c)?)
+}
+
+pub(crate) fn ensure_available(study: &crate::study::StudyState) -> Result<(), CommandError> {
     if study.manifests.iter().any(|m| {
         matches!(m.phase, Phase::E00 | Phase::E01) && study.status(&m.id) == StudyStatus::Active
     }) {
@@ -1238,6 +1241,9 @@ pub(crate) fn validate(state: &WorldState, records: &RecordSet) -> Result<(), Co
     if let Some(daily) = &records.daily {
         ids!(&daily.checkpoints);
         ids!(&daily.commands);
+    }
+    if let Some(steward) = records.identity.as_ref().and_then(|s| s.steward.as_ref()) {
+        external.insert(steward.id.as_str());
     }
     let mut owned = HashSet::new();
     for command in &state.commands {

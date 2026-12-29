@@ -154,7 +154,7 @@ fn corrupt_primary_with_partial_committed_wal_is_preserved_before_read_write_ope
         .execute_batch(
             "PRAGMA wal_autocheckpoint=0; PRAGMA wal_checkpoint(TRUNCATE);
              CREATE TABLE synthetic_wal_marker(value TEXT NOT NULL);
-             PRAGMA user_version=9;
+             PRAGMA user_version=10;
              INSERT INTO synthetic_wal_marker VALUES('Synthetic recent WAL page');",
         )
         .unwrap();
@@ -181,7 +181,7 @@ fn corrupt_primary_with_partial_committed_wal_is_preserved_before_read_write_ope
         read_only
             .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
             .unwrap(),
-        9
+        10
     );
     assert!(
         read_only

@@ -300,6 +300,46 @@ fn reserve_partial_cancel_repeat_and_replace_conserve_bank() {
 }
 
 #[test]
+fn steward_cannot_reuse_a_canceled_blueprint_id_on_import() {
+    use crate::identity::{Crest, Emblem, Palette, SaveStewardInput};
+
+    let mut f = Fixture::new();
+    let queued = f.run(WorldOperation::Queue {
+        building_type: BuildingType::SurveyLodge,
+        parcels: vec![Site::A1],
+        reserve_available: false,
+    });
+    f.run(WorldOperation::CancelQueue);
+    let saved = f
+        .service
+        .save_steward(SaveStewardInput {
+            expected_generation: f.ws().generation,
+            name: "Rowan".into(),
+            title: String::new(),
+            emblem: Emblem::Heron,
+            crest: Crest::Star,
+            palette: Palette::Tide,
+        })
+        .unwrap();
+    assert!(saved.world.chapter.as_ref().unwrap().queue.is_none());
+    let mut incoming = RecordSet::from(&saved);
+    incoming
+        .identity
+        .as_mut()
+        .unwrap()
+        .steward
+        .as_mut()
+        .unwrap()
+        .id = queued.blueprint_id.unwrap();
+    let preview = f.service.preview_import(
+        &encoded_records(&incoming).unwrap(),
+        "synthetic.json".into(),
+    );
+    assert_eq!(preview.unwrap_err().code, "invalid_import");
+    assert_eq!(f.ws(), saved);
+}
+
+#[test]
 fn invalid_replacement_rolls_back_original_reservation_and_queue() {
     let mut f = Fixture::new();
     f.earn(4);
@@ -972,6 +1012,18 @@ fn every_active_study_phase_withholds_h2_without_changing_h1_or_protocol_history
             .unwrap();
         let before = f.ws();
         assert_eq!(f.service.load_world().unwrap_err().code, "study_active");
+        let mut steward = crate::identity::SaveStewardInput {
+            expected_generation: before.generation.clone(),
+            name: "Rowan".into(),
+            title: String::new(),
+            emblem: crate::identity::Emblem::Heron,
+            crest: crate::identity::Crest::Star,
+            palette: crate::identity::Palette::Tide,
+        };
+        assert_eq!(
+            f.service.save_steward(steward.clone()).unwrap_err().code,
+            "study_active"
+        );
         let input = f.input(WorldOperation::SelectRoute {
             route: Route::BeaconMesh,
         });
@@ -1002,6 +1054,10 @@ fn every_active_study_phase_withholds_h2_without_changing_h1_or_protocol_history
                 acknowledgements: vec![],
             })
             .unwrap();
+        steward.expected_generation = f.ws().generation;
+        let saved = f.service.save_steward(steward).unwrap();
+        assert_eq!(saved.world, before.world);
+        assert_eq!(saved.identity.steward.unwrap().name, "Rowan");
         f.run(WorldOperation::SelectRoute {
             route: Route::BeaconMesh,
         });
@@ -1023,6 +1079,7 @@ fn legacy_formats_cannot_erase_world_history_and_current_restore_replays_exactly
     old.as_object_mut().unwrap().remove("inbox");
     old.as_object_mut().unwrap().remove("flow");
     old.as_object_mut().unwrap().remove("routines");
+    old.as_object_mut().unwrap().remove("identity");
     assert_eq!(
         f.service
             .preview_import(

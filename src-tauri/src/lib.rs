@@ -3,6 +3,7 @@ mod commands;
 pub mod daily;
 pub mod domain;
 pub mod flow;
+pub mod identity;
 pub mod inbox;
 pub mod progress;
 mod restore_diagnostics;
@@ -42,6 +43,7 @@ pub fn run() {
             commands::record_checkpoint,
             commands::change_flow,
             commands::change_routine,
+            commands::save_steward,
             commands::create_capture,
             commands::update_capture,
             commands::promote_capture,

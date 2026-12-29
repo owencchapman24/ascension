@@ -6,6 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import { dropEmptyInbox } from './native-inbox.mjs';
+import { verifyStewardWithheld } from './native-identity.mjs';
 
 const acknowledgements = ['e00_assessed','frozen_protocol','schedule_epoch','assignment_and_window','matched_support','as_assigned_analysis','voluntary_stop'];
 const utc = value => new Date(value).toISOString();
@@ -91,6 +92,7 @@ export async function verifyStudy(h) {
   assert.equal(await evaluate("window.__TAURI_INTERNALS__.invoke('load_world').then(()=>false,()=>true)"),true,'River Reach is withheld during active E00');
   await clickButton('World');
   await until(()=>evaluate("document.querySelector('.world-withheld')?.textContent.includes('E00')"),'explicit E00 strategic-game isolation');
+  await verifyStewardWithheld(h, 'E00');
   assert.equal(await evaluate("document.querySelector('.river-reach')"),null);
   await clickButton('Work');
   await clickButton('Plan an opportunity');
@@ -158,6 +160,7 @@ export async function verifyStudy(h) {
   await refresh(); // The synthetic activation above uses IPC rather than the UI adoption path.
   await clickButton('World');
   await until(()=>evaluate("document.querySelector('.world-withheld')?.textContent.includes('E01')"),'explicit E01 strategic-game isolation');
+  await verifyStewardWithheld(h, 'E01');
   assert.equal(await evaluate("document.querySelector('.river-reach')"),null);
   assert.ok(await evaluate("Array.from(document.querySelectorAll('button')).some(e=>e.textContent==='Return to study settings')"));
   await clickButton('Work');
@@ -210,7 +213,7 @@ export async function verifyStudy(h) {
   assert.equal(current.study.assignments.length,4);
   assert.equal(current.study.outcomes.find(e=>e.opportunity_id===interrupted).latency_seconds,null);
   const complete=await exportFile('study-complete.json');
-  const legacy={...complete,schema_version:2};delete legacy.study;delete legacy.world;delete legacy.daily;delete legacy.inbox;delete legacy.flow;delete legacy.routines;
+  const legacy={...complete,schema_version:2};delete legacy.study;delete legacy.world;delete legacy.daily;delete legacy.inbox;delete legacy.flow;delete legacy.routines;delete legacy.identity;
   const legacyPath=path.join(root,'unsafe-stage3b.json');await writeFile(legacyPath,JSON.stringify(legacy));
   await clickButton('Import records');nativeDialog('Preview an Ascension export','Select',legacyPath);
   await until(()=>evaluate("Array.from(document.querySelectorAll('[role=alert]')).some(e=>/study history|opportunity/.test(e.textContent))"),'unsafe v2 import rejected');await ready();

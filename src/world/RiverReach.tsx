@@ -3,6 +3,8 @@ import * as api from "../platform/client";
 import type { Workspace } from "../platform/client";
 import { BuildingIcon } from "./BuildingArt";
 import { ProvinceMap } from "./ProvinceMap";
+import { blueprintCost } from "../progress/blueprint";
+import Settlement, { ChronicleKeepsake } from "./Settlement";
 import type { BuildingType, Capabilities, PlacementInput, Site, WorldCommandInput, WorldOperation, WorldPreview, WorldView } from "./types";
 import "./RiverReach.css";
 
@@ -21,8 +23,8 @@ function Confirmation({ heading, children, pending, error, onCancel, onConfirm, 
   }}><h2>{heading}</h2>{children}{error && <p className="field-error" role="alert">{error}</p>}<div className="button-row"><button type="button" className="secondary" disabled={pending} onClick={onCancel}>Keep planning</button><button type="button" disabled={pending} onClick={onConfirm}>{pending ? "Saving…" : label}</button></div></div></div>;
 }
 
-interface Props { workspace: Workspace; active: boolean; chronicle: boolean; busy: boolean; onWorkspace: (workspace: Workspace) => void; onDirtyChange: (dirty: boolean) => void; onPendingChange: (pending: boolean) => void; onModalChange: (open: boolean) => void; onReturnToWork: () => void; onChronicle: () => void }
-export default function RiverReach({ workspace, active, chronicle, busy, onWorkspace, onDirtyChange, onPendingChange, onModalChange, onReturnToWork, onChronicle }: Props) {
+interface Props { workspace: Workspace; active: boolean; chronicle: boolean; busy: boolean; onWorkspace: (workspace: Workspace) => void; onDirtyChange: (dirty: boolean) => void; onPendingChange: (pending: boolean) => void; workDraftOpen?: boolean; onIdentityModalChange?: (open: boolean) => void; onModalChange: (open: boolean) => void; onReturnToWork: () => void; onChronicle: () => void }
+export default function RiverReach({ workspace, active, chronicle, busy, onWorkspace, onDirtyChange, onPendingChange, onModalChange, workDraftOpen, onIdentityModalChange, onReturnToWork, onChronicle }: Props) {
   const [world, setWorld] = useState<WorldView | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -49,7 +51,7 @@ export default function RiverReach({ workspace, active, chronicle, busy, onWorks
   const previewLayout = useMemo(() => draft ?? (candidateReady ? [...currentLayout, { id: null, building_type: selectedType, parcels: selectedSites }] : currentLayout), [draft, currentLayout, candidateReady, selectedType, selectedSites]);
   const previewKey = JSON.stringify(previewLayout);
   const queuedDefinition = world?.buildings.find(item => item.building_type === chapter?.queue?.building_type);
-  const queueCost = chapter?.queue ? Math.max(0, footprint(currentLayout) + (queuedDefinition?.footprint ?? 0) - chapter.funded_site_count) * 4 : 0;
+  const queueCost = chapter ? blueprintCost(chapter) : 0;
   const reusableQueueSites = chapter?.queue ? Math.min(queuedDefinition?.footprint ?? 0, Math.max(0, chapter.funded_site_count - footprint(currentLayout))) : 0;
   const queueFundingShortfall = chapter?.queue ? Math.max(0, queueCost - chapter.queue.reserved_bc - (world?.bank.available_bc ?? 0)) : 0;
   const selectedRoute = world?.routes.find(route => route.route === chapter?.selected_route);
@@ -138,10 +140,14 @@ export default function RiverReach({ workspace, active, chronicle, busy, onWorks
     <CapabilityList values={ending.capabilities} /><p>{ending.spent_bc} BC invested · {ending.funded_site_count} funded sites · completed {new Date(ending.completed_at).toLocaleDateString()}.</p>
     <p>{chapter.sandbox_alternatives > 0 ? `${chapter.sandbox_alternatives} later sandbox layout changes. The original ending above is preserved.` : "This is the first committed ending. Later sandbox layouts leave this record intact."}</p>
     <details><summary>Chapter record</summary><p className="preserve-text">Completion {ending.id}<br />Content {ending.content_version}<br />Chapter {ending.chapter_id}</p></details>
+    <ChronicleKeepsake ending={ending} />
   </> : <div className="rr-empty"><p className="rr-chapter-marker">Chapter I awaits</p><p>River Reach's first committed route will be preserved here, together with its exact province layout.</p></div>}<button type="button" className="secondary" onClick={onReturnToWork}>Return to Work</button></section>;
 
   return <section className="river-reach" aria-labelledby="river-reach-heading" data-world-revision={chapter?.revision ?? 0}>
     <header className="rr-heading"><div><p className="eyebrow">The Beacon Commonwealth · Chapter I</p><h2 id="river-reach-heading">River Reach</h2><p>A crossing. Six parcels. A province of your choosing.</p></div><button type="button" className="secondary" onClick={onReturnToWork}>Return to Work</button></header>
+    <Settlement workspace={workspace} chapter={world.chapter} disabled={disabled || !!confirmation}
+      workDraftOpen={workDraftOpen} onModalChange={onIdentityModalChange} onPendingChange={onPendingChange}
+      onStudy={handleFailure} onWorkspace={onWorkspace} onSaved={() => setNotice("Steward saved on this device.")} />
     {notice && <p className="notice" role="status">{notice}</p>}{!confirmation && errorPanel}
     {!chapter ? <>
       <ProvinceMap placements={[]} fundedSites={0} names={names} />

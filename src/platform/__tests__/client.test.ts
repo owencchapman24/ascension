@@ -20,6 +20,17 @@ describe("desktop command boundary", () => {
     await expect(client.loadWorkspace()).resolves.toBe(workspace);
     expect(invoke).toHaveBeenCalledWith("load_workspace");
   });
+  it("saves a steward through a single typed command with no chapter or reward fields", async () => {
+    const input: client.SaveStewardInput = { expected_generation: "current", name: "Moss", title: "Wayfinder",
+      emblem: "heron", crest: "bridge", palette: "pine" };
+    const committed = { generation: "next" };
+    vi.mocked(invoke).mockResolvedValue(committed);
+    await expect(client.saveSteward(input)).resolves.toBe(committed);
+    expect(invoke).toHaveBeenCalledWith("save_steward", { input });
+    vi.mocked(isTauri).mockReturnValue(false);
+    await expect(client.saveSteward(input)).rejects.toThrow("native desktop connection");
+    expect(invoke).toHaveBeenCalledOnce();
+  });
   it("sends a generation, local date and specific routine slot without any reward command", async () => {
     const input: client.ChangeRoutineInput = {
       expected_generation: "current", expected_date: "2026-12-29",

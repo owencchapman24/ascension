@@ -11,7 +11,7 @@ import { fundedWorld, queuedWorld, validPreview, world } from "../world/__tests_
 
 vi.mock("../platform/client", async (importOriginal) => {
   const original = await importOriginal<typeof api>();
-  return { ...original, loadWorkspace: vi.fn(), backupStatus: vi.fn().mockResolvedValue({state: "ready", latest_successful_day: "2026-10-21", snapshot_count: 1, warning: null}), retryBackup: vi.fn(), previewRecovery: vi.fn(), exportRecovery: vi.fn(), setObjectiveStatus: vi.fn(), reorderObjectives: vi.fn(), recordCheckpoint: vi.fn(), loadWorld: vi.fn(), previewWorld: vi.fn(), worldCommand: vi.fn(), createProject: vi.fn(), updateProject: vi.fn(), createObjective: vi.fn(), updateObjective: vi.fn(), selectObjective: vi.fn(), saveWork: vi.fn(), exportWorkspace: vi.fn(), previewImport: vi.fn(), restoreImport: vi.fn(), saveCriterion: vi.fn(), lockCriterion: vi.fn(), recordEvidence: vi.fn(), reviewProgress: vi.fn(), acceptProgress: vi.fn(), correctAcceptance: vi.fn(), rejectReview: vi.fn() };
+  return { ...original, saveSteward: vi.fn(), loadWorkspace: vi.fn(), backupStatus: vi.fn().mockResolvedValue({state: "ready", latest_successful_day: "2026-10-21", snapshot_count: 1, warning: null}), retryBackup: vi.fn(), previewRecovery: vi.fn(), exportRecovery: vi.fn(), setObjectiveStatus: vi.fn(), reorderObjectives: vi.fn(), recordCheckpoint: vi.fn(), loadWorld: vi.fn(), previewWorld: vi.fn(), worldCommand: vi.fn(), createProject: vi.fn(), updateProject: vi.fn(), createObjective: vi.fn(), updateObjective: vi.fn(), selectObjective: vi.fn(), saveWork: vi.fn(), exportWorkspace: vi.fn(), previewImport: vi.fn(), restoreImport: vi.fn(), saveCriterion: vi.fn(), lockCriterion: vi.fn(), recordEvidence: vi.fn(), reviewProgress: vi.fn(), acceptProgress: vi.fn(), correctAcceptance: vi.fn(), rejectReview: vi.fn() };
 });
 
 const projectId = "00000000-0000-4000-8000-000000000001";
@@ -23,6 +23,7 @@ const saved: Workspace = {
   inbox: { captures: [], commands: [] },
   flow: { steps: [], references: [] },
   routines: { definitions: [], occurrences: [] },
+  identity: { steward: null },
   daily: { objectives: [{ objective_id: objectiveId, status: "active", priority: 0, revision: 1, updated_at: metadata.updated_at }, { objective_id: secondId, status: "active", priority: 1, revision: 1, updated_at: metadata.updated_at }], checkpoints: [], commands: [] },
   world: { chapter: null, spending: [], commands: [] },
   study: emptyStudy,
@@ -33,7 +34,7 @@ const saved: Workspace = {
   notes: [{ ...metadata, id: "00000000-0000-4000-8000-000000000004", objective_id: objectiveId, text: "Compare the sunny corner next time." }],
   progress: emptyProgress,
 };
-const progressCounts = { criteria: 1, evidence: 2, snapshots: 1, acceptances: 1, corrections: 0, grants: 1, ledger: 1, commands: 1, wallet_bc: 4, opportunities: 0, assignments: 0, outcome_events: 0, study_manifests: 0, schedule_epochs: 0, exposures: 0, burdens: 0, reflections: 0, world_commands: 0, world_spends: 0, world_buildings: 0, world_reserved_bc: 0, world_spent_bc: 0, world_funded_sites: 0, world_endings: 0, objective_planning: 2, checkpoints: 0, checkpoint_commands: 0, captures: 0, capture_commands: 0, flow_steps: 0, flow_references: 0, routine_definitions: 0, routine_occurrences: 0 };
+const progressCounts = { criteria: 1, evidence: 2, snapshots: 1, acceptances: 1, corrections: 0, grants: 1, ledger: 1, commands: 1, wallet_bc: 4, opportunities: 0, assignments: 0, outcome_events: 0, study_manifests: 0, schedule_epochs: 0, exposures: 0, burdens: 0, reflections: 0, world_commands: 0, world_spends: 0, world_buildings: 0, world_reserved_bc: 0, world_spent_bc: 0, world_funded_sites: 0, world_endings: 0, objective_planning: 2, checkpoints: 0, checkpoint_commands: 0, captures: 0, capture_commands: 0, flow_steps: 0, flow_references: 0, routine_definitions: 0, routine_occurrences: 0, stewards: 0 };
 const incoming: ImportPreview = { token: "00000000-0000-4000-8000-000000000020", generation, file_name: "sample-records.json", schema_version: 2,
   warning: "Complete replacement includes accepted progress and reward history.", current_counts: { projects: 1, objectives: 2, actions: 1, notes: 1, ...progressCounts }, incoming_counts: { projects: 2, objectives: 3, actions: 2, notes: 0, ...progressCounts, wallet_bc: 2 } };
 
@@ -132,11 +133,64 @@ describe("Work", () => {
     expect(input).toBeVisible(); expect(input).toHaveValue(`${saved.actions[0].description} keep my draft`); expect(api.saveWork).not.toHaveBeenCalled();
   });
 
+  it("keeps a Work draft while editing a steward before entering the chapter", async () => {
+    vi.mocked(api.loadWorld).mockResolvedValue({ ...world, chapter: null });
+    const steward: api.Steward = { ...metadata, id: "00000000-0000-4000-8000-000000000088", name: "Lark", title: "", emblem: "heron", crest: "beacon", palette: "tide" };
+    vi.mocked(api.saveSteward).mockResolvedValue({ ...saved, generation: "next", identity: { steward } });
+    const user = userEvent.setup({ delay: null });
+    await ready();
+    const input = await editAction(user);
+    await user.type(input, " draft");
+    await user.click(screen.getByRole("button", { name: "World" }));
+    const edit = await screen.findByRole("button", { name: "Edit steward" });
+    await user.click(edit);
+    expect(screen.getByRole("main", { hidden: true })).toHaveAttribute("inert");
+    await user.keyboard("Lark");
+    await user.click(screen.getByRole("button", { name: "Save steward" }));
+    await waitFor(() => expect(edit).toHaveFocus());
+    expect(screen.getByRole("main")).not.toHaveAttribute("inert");
+    expect(api.saveSteward).toHaveBeenCalledWith(expect.objectContaining({ expected_generation: generation, name: "Lark" }));
+    await user.click(screen.getByRole("button", { name: "Work" }));
+    expect(input).toHaveValue(saved.actions[0].description + " draft");
+    expect(screen.getByRole("button", { name: "Save next action and note" })).toBeEnabled();
+    expect(api.saveWork).not.toHaveBeenCalled();
+    expect(api.worldCommand).not.toHaveBeenCalled();
+  });
+
+  it("keeps a hidden evidence draft when a steward save conflicts with another writer's focus change", async () => {
+    const initial = { ...saved, progress: progressWorkspace.progress };
+    vi.mocked(api.loadWorkspace).mockResolvedValueOnce(initial)
+      .mockResolvedValue({ ...initial, generation: "next", selected_objective_id: secondId });
+    vi.mocked(api.loadWorld).mockResolvedValue({ ...world, chapter: null });
+    vi.mocked(api.saveSteward).mockRejectedValueOnce({ code: "conflict", message: "Saved records changed." });
+    const user = userEvent.setup({ delay: null });
+    await ready();
+    await user.click(screen.getByText("Progress and evidence"));
+    await user.click(screen.getByRole("button", { name: "Record evidence" }));
+    await user.type(screen.getByLabelText("What happened or was observed?"), "Keep this evidence");
+    await user.click(screen.getByRole("button", { name: "World" }));
+    await user.click(await screen.findByRole("button", { name: "Edit steward" }));
+    await user.keyboard("Lark");
+    await user.click(screen.getByRole("button", { name: "Save steward" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Saved records changed.");
+    expect(screen.getByRole("button", { name: "Save steward" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Refresh and keep draft" })).toBeNull();
+    expect(screen.getByText(/A draft is open in Work/)).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Steward name" })).toHaveValue("Lark");
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Discard draft" }));
+    await user.click(screen.getByRole("button", { name: "Work" }));
+    expect(screen.getByLabelText("What happened or was observed?")).toHaveValue("Keep this evidence");
+    expect(api.loadWorkspace).toHaveBeenCalledOnce();
+    expect(api.saveSteward).toHaveBeenCalledOnce();
+  });
+
   it.each(["e00", "e01"] as const)("withholds strategic content throughout active %s and exposes explicit study lifecycle controls", async phase => {
     vi.mocked(api.loadWorkspace).mockResolvedValue({ ...saved, study: { ...emptyStudy, epochs: [studyEpoch], manifests: [{ ...studyManifest, phase }] } });
     const user = userEvent.setup(); await ready(); await user.click(screen.getByRole("button", { name: "World" }));
     expect(screen.getByRole("heading", { name: `Strategic World is withheld during ${phase.toUpperCase()}` })).toBeVisible();
     expect(api.loadWorld).not.toHaveBeenCalled(); expect(screen.queryByRole("button", { name: "Enter River Reach" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Edit steward|Settlement journal/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Return to study settings" }));
     expect(screen.getByText("Schedules and optional studies").closest("details")).toHaveAttribute("open");
     expect(screen.getByRole("button", { name: `Review ${phase.toUpperCase()} lifecycle` })).toBeVisible();
@@ -414,8 +468,8 @@ describe("Work", () => {
 
   it("keeps keyboard focus in the import dialog while restoration is pending", async () => {
     let finish!: (value: api.RestoreResult) => void;
-    vi.mocked(api.previewImport).mockResolvedValue({ ...incoming, schema_version: 8,
-      incoming_counts: { ...incoming.incoming_counts, captures: 3, capture_commands: 4, flow_steps: 5, flow_references: 2, routine_definitions: 4, routine_occurrences: 7 } });
+    vi.mocked(api.previewImport).mockResolvedValue({ ...incoming, schema_version: 9,
+      incoming_counts: { ...incoming.incoming_counts, captures: 3, capture_commands: 4, flow_steps: 5, flow_references: 2, routine_definitions: 4, routine_occurrences: 7, stewards: 1 } });
     vi.mocked(api.restoreImport).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
     const user = userEvent.setup({ delay: null }); await ready();
     await user.click(screen.getByRole("button", { name: "Import records" }));
@@ -426,6 +480,7 @@ describe("Work", () => {
     expect(within(dialog).getByRole("row", { name: "Flow references 0 2" })).toBeVisible();
     expect(within(dialog).getByRole("row", { name: "Routine definitions 0 4" })).toBeVisible();
     expect(within(dialog).getByRole("row", { name: "Routine occurrences 0 7" })).toBeVisible();
+    expect(within(dialog).getByRole("row", { name: "Stewards 0 1" })).toBeVisible();
     const cancel = within(dialog).getByRole("button", { name: "Cancel import" });
     const replace = within(dialog).getByRole("button", { name: "Replace local records" });
     expect(cancel).toHaveFocus();

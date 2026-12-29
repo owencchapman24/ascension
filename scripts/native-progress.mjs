@@ -44,6 +44,17 @@ export async function verifyProgress(h) {
   assert.equal(awarded.progress.ledger.length,1); assert.equal(awarded.progress.acceptances.length,1);
   assert.equal(awarded.progress.acceptances[0].actor,'local_user');
   checks.push('Installed UI locks a prospective criterion, records self-attested evidence, reviews the complete snapshot, accepts and issues exactly four BC');
+  const rewardToggle = "Array.from(document.querySelectorAll('label')).find(e=>e.textContent.includes('Show fictional rewards')).querySelector('input')";
+  const feedback = () => evaluate("document.querySelector('.progress-panel .acceptance-feedback')?.innerText");
+  assert.match(await feedback(), /Progress accepted/);
+  assert.doesNotMatch(await feedback(), /Build Credits|Commonwealth/);
+  await clickMatch(rewardToggle);
+  await until(async () => (await feedback())?.includes('4 Build Credits issued'), 'opt-in issue amount');
+  assert.match(await feedback(), /Visit the Commonwealth/);
+  await clickButton('Continue working');
+  await until(() => evaluate("document.activeElement.id === 'work-heading' && !document.querySelector('.acceptance-feedback')"), 'dismiss feedback and return to Work');
+  assert.deepEqual(await workspace(), awarded);
+  checks.push('An acceptance starts with factual feedback. Opting in shows the committed four credits and returning to Work preserves the saved action and every record.');
   const parent=awarded.objectives[0];
   const duplicate={schema_version:1,command_id:randomUUID(),expected_generation:awarded.generation,parent_id:parent.id,
     criterion_lineage_id:snapshot.criterion_lineage_id,criterion_version:snapshot.criterion_version,expected_parent_revision:parent.revision,
@@ -84,14 +95,15 @@ export async function verifyProgress(h) {
   assert.equal(reaccepted.progress.ledger.length,1); assert.equal(reaccepted.progress.wallet_bc,4);
   assert.equal(reaccepted.progress.acceptances.filter(a=>a.status==='accepted').length,1);
   checks.push('Installed UI factual correction retains courtesy credit; fresh evidence/review/reacceptance creates factual history without reminting');
-  await clickMatch("Array.from(document.querySelectorAll('label')).find(e=>e.textContent.includes('Show fictional rewards')).querySelector('input')");
+  await clickMatch(rewardToggle);
+  await until(async () => (await feedback())?.includes('4 Build Credits retained from the earlier acceptance. No new credits issued.'), 'retained credits after correction');
   assert.ok(await evaluate("document.querySelector('.reward-summary').textContent.includes('4 Build Credits')"));
   const shot=await clientSend('Page.captureScreenshot',{format:'png'});
   await writeFile(path.join(root,'progress-view.png'),Buffer.from(shot.data,'base64'));
   const full=await exportFile('stage3b-complete.json');
   assert.deepEqual(full,recordSet(reaccepted));
   const legacyPath=path.join(root,'unsafe-legacy.json');
-  const {progress:_progress,study:_study,world:_world,daily:_daily,inbox:_inbox,flow:_flow,routines:_routines,...legacyWork}=full;
+  const {progress:_progress,study:_study,world:_world,daily:_daily,inbox:_inbox,flow:_flow,routines:_routines,identity:_identity,...legacyWork}=full;
   await writeFile(legacyPath,JSON.stringify({...legacyWork,schema_version:1}));
   await clickButton('Import records'); nativeDialog('Preview an Ascension export','Select',legacyPath);
   await until(()=>evaluate("Array.from(document.querySelectorAll('[role=alert]')).some(e=>e.textContent.includes('cannot replace earned reward history'))"),'unsafe legacy import rejected');

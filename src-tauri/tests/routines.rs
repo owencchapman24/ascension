@@ -123,7 +123,7 @@ fn undo_relog_and_complete_restore_keep_identity_and_only_affect_routines() {
     let other = tempfile::tempdir().unwrap();
     let mut target = open(&other);
     let preview = target.preview_import(&bytes, "sample.json".into()).unwrap();
-    assert_eq!(preview.schema_version, 8);
+    assert_eq!(preview.schema_version, 9);
     assert_eq!(preview.incoming_counts.routine_definitions, 1);
     assert_eq!(preview.incoming_counts.routine_occurrences, 1);
     let recovered = restore(&mut target, &bytes);

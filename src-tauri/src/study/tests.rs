@@ -694,6 +694,7 @@ fn older_exports_cannot_erase_study_history() {
     old.as_object_mut().unwrap().remove("inbox");
     old.as_object_mut().unwrap().remove("flow");
     old.as_object_mut().unwrap().remove("routines");
+    old.as_object_mut().unwrap().remove("identity");
     let old = serde_json::to_vec(&old).unwrap();
     f.plan(300, None);
     let before = f.ws();
@@ -717,6 +718,7 @@ fn legacy_v2_initializes_empty_study_state_in_compatible_workspace() {
     value.as_object_mut().unwrap().remove("inbox");
     value.as_object_mut().unwrap().remove("flow");
     value.as_object_mut().unwrap().remove("routines");
+    value.as_object_mut().unwrap().remove("identity");
     let d = tempfile::tempdir().unwrap();
     let mut service =
         WorkspaceService::open(&d.path().join("db"), &d.path().join("backups")).unwrap();
@@ -825,6 +827,7 @@ fn populated_v3_migration_is_additive_and_creates_coherent_backup() {
     let c = Connection::open(&f.db).unwrap();
     c.pragma_update(None, "foreign_keys", "OFF").unwrap();
     for table in [
+        "stewards",
         "routine_occurrences",
         "routine_definitions",
         "flow_steps",

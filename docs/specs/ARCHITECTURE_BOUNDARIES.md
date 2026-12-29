@@ -1,5 +1,7 @@
 # Ascension architecture boundaries
 
+[Stage 4.8](STAGE_4_8.md) adds a single optional steward in database v10 and export v9. Rust validates generation, study availability and appearance on save. World derives keepsakes from permanent site funding and the original ending. Work can display committed issuance and the remaining blueprint cost on request. Neither view can award, reserve, spend or change evidence through these features. See [ADR-0012](../decisions/ADR-0012-commonwealth-identity.md).
+
 [Stage 4.7](STAGE_4_7.md) adds routines with calendar dates and weekly counts. The renderer projects the current period. Rust validates it inside the same transaction as the generation check and occurrence write. Routine history belongs to the private workspace, complete export v8 and database v9. It has no evidence, study, currency or World authority. See [ADR-0011](../decisions/ADR-0011-routine-periods.md).
 
 [Stage 4.6C](STAGE_4_6C.md) builds a plain-text handoff in the Work dialog from a narrow selection of saved fields and temporary constraints. The only external operation is a user-requested clipboard write after preview. The existing workspace read checks for changes. No new command, WebView capability, storage or integration is needed. See [ADR-0010](../decisions/ADR-0010-context-handoff.md).

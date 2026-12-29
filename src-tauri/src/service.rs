@@ -260,6 +260,17 @@ impl WorkspaceService {
             })
     }
 
+    pub fn save_steward(
+        &mut self,
+        input: crate::identity::SaveStewardInput,
+    ) -> Result<Workspace, CommandError> {
+        self.repository
+            .change(&input.expected_generation, |workspace| {
+                world::ensure_available(&workspace.study)?;
+                workspace.identity.save(&input)
+            })
+    }
+
     pub fn change_routine(
         &mut self,
         input: crate::routines::ChangeRoutineInput,
@@ -481,8 +492,10 @@ impl WorkspaceService {
                 "Legacy v6 includes the inbox and saved actions. Project Flow starts empty. Older files cannot replace saved steps or references.".into()
             } else if source_schema == 7 {
                 "Legacy v7 includes Project Flow. Routines start empty. Older files cannot replace saved routines or their history.".into()
+            } else if source_schema == 8 {
+                "Legacy v8 includes routines. Steward settings start empty. Older files cannot replace a saved steward.".into()
             } else {
-                "Complete replacement includes routines and their history, queued actions, step status, references, captures, links, promotions and replay identities, objective lifecycle and priority, factual checkpoints, Work, reward history, schedule epochs, frozen study protocols, assignments, outcomes and corrections, exposures, burden, reflections, construction preferences, and all River Reach construction, reservations, spending, layouts, command history, and Chronicle. History absent from this file will be removed. A complete recovery backup is saved first.".into()
+                "Complete replacement includes the steward and crest, routines and their history, queued actions, step status, references, captures, links, promotions and replay identities, objective lifecycle and priority, factual checkpoints, Work, reward history, schedule epochs, frozen study protocols, assignments, outcomes and corrections, exposures, burden, reflections, construction preferences, and all River Reach construction, reservations, spending, layouts, command history, and Chronicle. History absent from this file will be removed. A complete recovery backup is saved first.".into()
             },
         })
     }

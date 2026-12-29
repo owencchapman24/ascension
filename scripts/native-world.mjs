@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { dropEmptyInbox } from './native-inbox.mjs';
 import { historicalStressSource } from './native-restore-stress.mjs';
+import { verifyJournal } from './native-identity.mjs';
 
 const contentVersion = 'river-reach-v1';
 const causeway = () => [
@@ -127,7 +128,7 @@ export async function verifyWorld(h) {
     });
     return workspace();
   }
-  async function earn(index) {
+  async function earn(index, checkAffordability = false) {
     const before = await workspace();
     let current = await change('create_objective', { project_id: before.projects[0].id,
       title: `Synthetic River Reach outcome ${index}`, criterion: 'One synthetic example includes its documented input and checked result.' });
@@ -142,6 +143,31 @@ export async function verifyWorld(h) {
       evidence_refs: current.progress.evidence.filter(row => row.parent_id === parent.id).map(row => row.id),
       factual_summary: 'The synthetic example contains its required documented input and checked result.', assistance: 'none' });
     const snapshot = review.snapshot;
+    if (checkAffordability) {
+      assert.equal(before.world.chapter.queue.building_type, 'foundry');
+      assert.equal(before.world.chapter.queue.reserved_bc, 4);
+      await refresh();
+      await until(() => evaluate(`document.querySelector('.focused-objective strong')?.textContent === ${JSON.stringify(parent.title)}`), 'reviewed objective in Work');
+      await evaluate("document.getElementById('progress-heading').focus()");
+      await key('Enter', 'Enter', 13);
+      await until(() => evaluate("document.querySelector('.progress-panel details')?.open"), 'open progress panel');
+      await evaluate("Array.from(document.querySelectorAll('.progress-panel label')).find(e=>e.textContent.includes('Show fictional rewards')).querySelector('input').focus()");
+      await key(' ', 'Space', 32);
+      await until(() => evaluate("!!document.querySelector('.reward-summary')"), 'opt in to fictional rewards');
+      await clickButton('Accept qualifying progress');
+      await until(() => evaluate("document.querySelector('.acceptance-feedback')?.textContent.includes('Your queued Foundry is now affordable.')"), 'partial reservation becomes affordable');
+      await evaluate("document.querySelector('.acceptance-feedback').scrollIntoView({block:'center'})");
+      await screenshot('identity-affordability.png');
+      const accepted = await workspace();
+      assert.equal(accepted.progress.wallet_bc, before.progress.wallet_bc + 4);
+      assert.deepEqual(accepted.world, before.world, 'Acceptance must not reserve or spend');
+      await clickButton('Visit the Commonwealth');
+      await until(() => evaluate("!!document.querySelector('.rr-queue')"), 'voluntary visit to current blueprint');
+      assert.deepEqual((await world()).bank, { issued_bc: 12, spent_bc: 4, reserved_bc: 4, available_bc: 4 });
+      assert.deepEqual(await workspace(), accepted);
+      checks.push('A four-credit acceptance makes the partially reserved Foundry affordable. Visiting the blueprint changes no records, reservations or spending.');
+      return parent.id;
+    }
     const accepted = await change('accept_progress', { schema_version: 1, command_id: randomUUID(), ...basis,
       expected_parent_revision: review.workspace.objectives.find(row => row.id === parent.id).revision,
       reviewed_snapshot_id: snapshot.id, reviewed_snapshot_digest: snapshot.digest,
@@ -195,6 +221,7 @@ export async function verifyWorld(h) {
 
   await openWorld();
   await screenshot('river-reach-initial-camp.png');
+  await verifyJournal(h, 0);
   await keyboardButton('Enter River Reach');
   await until(async () => !!(await world()).chapter, 'native voluntary chapter initialization');
   await until(() => evaluate("document.querySelector('.workspace-controls')?.disabled===false"), 'world entry controls settled');
@@ -253,6 +280,7 @@ export async function verifyWorld(h) {
   assert.equal(completed.world.chapter.funded_site_count, 1);
   await evaluate("document.querySelector('.rr-province').scrollIntoView({block:'center'})");
   await screenshot('river-reach-first-building.png');
+  const firstDiscovery = await verifyJournal(h, 1);
   const afterFirst = await workspace();
   await closeApplication(); await launch();
   assert.deepEqual(await workspace(), afterFirst);
@@ -284,12 +312,13 @@ export async function verifyWorld(h) {
   assert.equal(blueprintDetails['Current affordability'], '4 more issued BC needed');
   await evaluate("document.querySelector('.rr-queue').scrollIntoView({block:'center'})");
   await screenshot('river-reach-partial-specialist.png');
+  assert.deepEqual(await verifyJournal(h, 1), firstDiscovery, 'A reservation alone unlocks no keepsake');
   await closeApplication(); await launch();
   assert.equal((await world()).chapter.queue.reserved_bc, 4);
   await restoreExact(seed, 'world-partial-empty.json');
   await restoreExact(partial, 'world-partial-restored.json');
   assert.deepEqual(await exportFile('world-partial-roundtrip.json'), partial);
-  await earn(2);
+  await earn(2, true);
   await transact({ kind: 'reserve' });
   assert.equal((await world()).bank.reserved_bc, 8);
   await transact({ kind: 'complete_construction' });
@@ -297,6 +326,9 @@ export async function verifyWorld(h) {
   assert.equal(current.chapter.funded_site_count, 3);
   assert.equal(current.bank.spent_bc, 12);
   assert.deepEqual(current.chapter.layout.find(row => row.building_type === 'foundry').parcels, ['a2', 'a3']);
+  await refresh(); await openWorld();
+  const threeSites = await verifyJournal(h, 2);
+  assert.ok(threeSites.includes(firstDiscovery[0]));
   checks.push('Installed eight-BC specialist keeps partial reservation without capability; cancellation restores only its hold; partial export/restore/restart is exact; additional genuine issuance completes adjacent two-site construction');
 
   for (let index = 3; index <= 5; index++) await earn(index);
@@ -311,10 +343,13 @@ export async function verifyWorld(h) {
   const beforeLayout = structuredClone(current.chapter.layout);
   await uiLayout(causeway());
   assert.deepEqual((await world()).capabilities, { engineering: 10, knowledge: 5, diplomacy: 0 });
+  const sixSites = await verifyJournal(h, 3);
+  assert.ok(threeSites.every(id => sixSites.includes(id)));
   const undoRevision = (await world()).chapter.revision;
   await measured('undo_ui', async () => { await keyboardButton('Undo last layout'); await waitRevisionAfter(undoRevision); });
   assert.deepEqual((await world()).chapter.layout, beforeLayout);
   assert.deepEqual((await world()).bank, current.bank);
+  assert.deepEqual(await verifyJournal(h, 3), sixSites);
   await uiLayout(causeway());
   await clickButton('Review chapter ending');
   assert.equal(await evaluate("document.querySelector('[role=dialog]')?.getAttribute('aria-label')"), 'Preserve this chapter ending?');
@@ -328,10 +363,15 @@ export async function verifyWorld(h) {
   assert.equal(ending.route, 'stone_causeway');
   assert.equal(ending.spent_bc, 24);
   assert.ok(ending.narrative.length > 30);
+  const endingIds = await verifyJournal(h, 4, ending.route);
+  assert.ok(sixSites.every(id => endingIds.includes(id)));
   await clickButton('View original Chronicle ending');
   await until(() => evaluate("document.querySelector('#chronicle-heading')?.textContent==='Chronicle'"), 'native Chronicle');
+  assert.ok(endingIds.includes(await evaluate("document.querySelector('.rr-chronicle [data-route=stone_causeway]')?.dataset.discoveryId")));
   await screenshot('river-reach-chronicle.png');
   await uiLayout(mesh(), true);
+  assert.deepEqual(await verifyJournal(h, 4, ending.route), endingIds);
+  checks.push('Two inhabitants are present before entering River Reach. Discoveries at one, three and six funded sites and the original Stone Causeway keepsake persist through reconfiguration, undo and a later sandbox.');
   assert.deepEqual((await world()).capabilities, { engineering: 6, knowledge: 6, diplomacy: 6 });
   assert.deepEqual((await world()).chapter.completion, ending);
   assert.deepEqual((await world()).bank, current.bank);
@@ -367,7 +407,7 @@ export async function verifyWorld(h) {
   checks.push('Installed factual correction retains credit, investment and Chronicle; H1 shows 24 cumulative issued units with zero available BC; keyboard layout controls/dialog focus work; actual narrow native window has no horizontal overflow');
 
   const complete = await measured('complete_export', () => exportFile('world-complete.json'));
-  const unsafe = { ...complete, schema_version: 3 }; delete unsafe.world; delete unsafe.daily; delete unsafe.inbox; delete unsafe.flow; delete unsafe.routines;
+  const unsafe = { ...complete, schema_version: 3 }; delete unsafe.world; delete unsafe.daily; delete unsafe.inbox; delete unsafe.flow; delete unsafe.routines; delete unsafe.identity;
   const unsafePath = path.join(root, 'world-unsafe-stage3c.json');
   await writeFile(unsafePath, JSON.stringify(unsafe));
   const beforeUnsafe = await workspace();
@@ -414,6 +454,7 @@ export async function verifyWorld(h) {
   assert.deepEqual((await workspace()).world, compact.world);
   await clickButton('Chronicle');
   await until(() => evaluate("document.querySelector('.rr-chronicle h3')?.textContent==='River Compact'"), 'native River Compact Chronicle');
+  assert.ok(await evaluate("!!document.querySelector('.rr-chronicle [data-route=river_compact]')"));
   await screenshot('river-reach-river-compact-chronicle.png');
   await evaluate("document.querySelector('.rr-chronicle .rr-map').scrollIntoView({block:'center'})");
   await screenshot('river-reach-river-compact-fullmap-native.png');
@@ -445,6 +486,7 @@ export async function verifyWorld(h) {
   assert.deepEqual(await exportFile('world-and-study-restarted.json'), combined);
   await clickButton('Chronicle');
   await until(() => evaluate("document.querySelector('.rr-chronicle h3')?.textContent==='Beacon Mesh'"), 'native Beacon Mesh Chronicle');
+  assert.ok(await evaluate("!!document.querySelector('.rr-chronicle [data-route=beacon_mesh]')"));
   await screenshot('river-reach-beacon-mesh-chronicle.png');
   await evaluate("document.querySelector('.rr-chronicle .rr-map').scrollIntoView({block:'center'})");
   await screenshot('river-reach-beacon-mesh-fullmap-native.png');

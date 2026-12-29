@@ -1,5 +1,31 @@
 # Ascension record and command contract
 
+## Stage 4.8 steward
+
+Migration 010 adds a single optional row in `stewards` to database **v10**. The workspace and complete export **v9** require `identity`. Before the first save its value is `{"steward":null}`. A populated example uses synthetic data.
+
+```json
+{
+  "steward": {
+    "id": "00000000-0000-4000-8000-000000000088",
+    "revision": 1,
+    "created_at": "2026-01-12T14:00:00.000Z",
+    "updated_at": "2026-01-12T14:00:00.000Z",
+    "name": "Rowan",
+    "title": "",
+    "emblem": "heron",
+    "crest": "beacon",
+    "palette": "tide"
+  }
+}
+```
+
+- `save_steward` takes an input object with `expected_generation`, `name`, `title`, `emblem`, `crest` and `palette`. It returns the committed workspace. Each label accepts zero to 48 Unicode scalar values on one line. Control characters and Unicode line and paragraph separators are invalid.
+- Choices are strings. Emblems are `heron`, `fox` or `owl`. Crests are `beacon`, `bridge` or `star`. Palettes are `tide`, `clay` or `pine`. Unknown fields, positional arrays and other variants are invalid.
+- Rust supplies a globally unique canonical UUID, positive revision and UTC timestamps at millisecond precision. Edits preserve identity and creation time. Unchanged values preserve revision and generation. Active E00/E01 and stale generations block the write. The steward counts once toward the shared 12,500 records and 12 MiB. Import previews include `stewards` (0 or 1).
+- Files v1–v8 omit `identity`. They start with no steward and cannot replace a saved one at preview or commit. Daily database snapshots v6–v9 retain their original JSON formats v5–v8. Confirmed v9 replacement can remove a steward after backup.
+- Greetings, artwork, keepsakes and acceptance feedback have no stored fields or commands. See [ADR-0012](../docs/decisions/ADR-0012-commonwealth-identity.md) for derivation and accounting.
+
 ## Stage 4.7 routines
 
 Migration 009 adds the `routine_definitions` and `routine_occurrences` tables to database **v9**. Complete interchange **v8** and the workspace require `routines` with two arrays, `definitions` and `occurrences`, normalized by ascending UUID. Both collections count toward 12,500 records and 12 MiB. Import previews include both table counts. All rows require a globally unique canonical UUID, positive revision and UTC creation and update timestamps with millisecond precision.
