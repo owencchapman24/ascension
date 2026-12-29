@@ -6,11 +6,12 @@ use crate::{
     flow::{ChangeFlowInput, FlowChange},
     inbox::{CreateCaptureInput, PromoteCaptureInput},
     progress::*,
+    routines::{ChangeRoutineInput, OccurrenceStatus, RoutineChange, RoutineSchedule},
     service::WorkspaceService,
     study::*,
     world::*,
 };
-use chrono::{Duration as ChronoDuration, SecondsFormat, Utc};
+use chrono::{Datelike, Duration as ChronoDuration, Local, SecondsFormat, Utc};
 use rusqlite::{Connection, OpenFlags};
 use std::{
     fs,
@@ -392,13 +393,37 @@ fn fixture() -> Fixture {
             },
         })
         .unwrap();
-    service
+    let w = service
         .change_flow(ChangeFlowInput {
             expected_generation: w.generation,
             objective_id: owner,
             change: FlowChange::AddReference {
                 label: "Diagram".into(),
                 location: "Page two".into(),
+            },
+        })
+        .unwrap();
+    let w = service
+        .change_routine(ChangeRoutineInput {
+            expected_generation: w.generation,
+            expected_date: Local::now().date_naive().to_string(),
+            change: RoutineChange::Create {
+                title: "Review sample materials".into(),
+                schedule: RoutineSchedule::Weekly { target: 3 },
+            },
+        })
+        .unwrap();
+    let today = Local::now().date_naive();
+    let monday = today - ChronoDuration::days(today.weekday().num_days_from_monday().into());
+    service
+        .change_routine(ChangeRoutineInput {
+            expected_generation: w.generation,
+            expected_date: today.to_string(),
+            change: RoutineChange::Record {
+                routine_id: w.routines.definitions[0].id.clone(),
+                period_start: monday.to_string(),
+                slot: 1,
+                status: OccurrenceStatus::Done,
             },
         })
         .unwrap();
@@ -412,6 +437,8 @@ fn fixture() -> Fixture {
     assert_eq!(w.inbox.commands.len(), 2);
     assert_eq!(w.flow.steps.len(), 1);
     assert_eq!(w.flow.references.len(), 1);
+    assert_eq!(w.routines.definitions.len(), 1);
+    assert_eq!(w.routines.occurrences.len(), 1);
     assert!(w.world.chapter.unwrap().completion.is_some());
     drop(service);
     let point = fs::read_dir(&backups)

@@ -135,7 +135,7 @@ fn stage_4_5_snapshot_stays_read_only_and_migrates_without_erasing_capture_histo
     create_snapshot(&source, &snapshots, date).unwrap();
     let path = snapshots.join(filename(date));
     let old = Connection::open(&path).unwrap();
-    old.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE flow_steps; DROP TABLE flow_references; DROP INDEX flow_action_owner; DROP TABLE capture_commands; DROP TABLE captures; PRAGMA user_version=6;")
+    old.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE routine_occurrences; DROP TABLE routine_definitions; DROP TABLE flow_steps; DROP TABLE flow_references; DROP INDEX flow_action_owner; DROP TABLE capture_commands; DROP TABLE captures; PRAGMA user_version=6;")
         .unwrap();
     drop(old);
     let bytes = fs::read(&path).unwrap();
@@ -211,7 +211,7 @@ fn stage_4_6a_snapshot_preserves_captures_and_cannot_displace_new_project_flow()
     // A downgraded tag alone cannot hide the new tables.
     assert!(latest_export(&snapshots).is_err());
     old.execute_batch(
-        "DROP TABLE flow_steps; DROP TABLE flow_references; DROP INDEX flow_action_owner;",
+        "DROP TABLE routine_occurrences; DROP TABLE routine_definitions; DROP TABLE flow_steps; DROP TABLE flow_references; DROP INDEX flow_action_owner;",
     )
     .unwrap();
     drop(old);
@@ -879,4 +879,95 @@ fn complete_recovery_preserves_corrected_rewards_study_and_world_without_reminti
     assert_eq!(reopened.export_bytes().unwrap(), bytes);
     assert_eq!(reopened.load_world().unwrap().bank.spent_bc, 4);
     assert_eq!(reopened.load_world().unwrap().bank.reserved_bc, 4);
+}
+
+#[test]
+fn v8_snapshot_is_read_only_and_its_v7_export_cannot_displace_routines_after_upgrade() {
+    use crate::routines::{ChangeRoutineInput, RoutineChange, RoutineSchedule};
+    let d = tempfile::tempdir().unwrap();
+    let source = d.path().join("source.sqlite3");
+    let snapshots = d.path().join("snapshots");
+    let mut service = WorkspaceService::open(&source, &d.path().join("auto")).unwrap();
+    let w = restore(
+        &mut service,
+        include_bytes!("../../contracts/fixtures/sample-v1.json"),
+    );
+    let saved = service
+        .change_flow(ChangeFlowInput {
+            expected_generation: w.generation,
+            objective_id: w.selected_objective_id.unwrap(),
+            change: FlowChange::AddReference {
+                label: "Synthetic diagram".into(),
+                location: "Page two".into(),
+            },
+        })
+        .unwrap();
+    let date = day("2026-10-01");
+    create_snapshot(&source, &snapshots, date).unwrap();
+    let path = snapshots.join(filename(date));
+    let old = Connection::open(&path).unwrap();
+    old.pragma_update(None, "user_version", 8).unwrap();
+    assert!(latest_export(&snapshots).is_err());
+    old.execute_batch("DROP TABLE routine_occurrences; DROP TABLE routine_definitions;")
+        .unwrap();
+    drop(old);
+    let original = fs::read(&path).unwrap();
+    let (legacy, _) = latest_export(&snapshots).unwrap();
+    let (records, version) = parse_import(&legacy).unwrap();
+    assert_eq!(version, 7);
+    assert_eq!(records, RecordSet::from(&saved));
+    assert_eq!(fs::read(&path).unwrap(), original);
+
+    let copy = d.path().join("copy.sqlite3");
+    fs::copy(&path, &copy).unwrap();
+    let backups = d.path().join("migration-backups");
+    let mut migrated = WorkspaceService::open(&copy, &backups).unwrap();
+    assert_eq!(migrated.load_workspace().unwrap(), saved);
+    let backup = fs::read_dir(&backups)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let db = Connection::open_with_flags(backup, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    assert_eq!(
+        db.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
+            .unwrap(),
+        8
+    );
+    assert_eq!(
+        encoded_records(&read_legacy_snapshot(&db, 8).unwrap()).unwrap(),
+        legacy
+    );
+    let preview = migrated
+        .preview_import(&legacy, "legacy.json".into())
+        .unwrap();
+    assert_eq!(preview.schema_version, 7);
+    assert_eq!(preview.incoming_counts.flow_references, 1);
+    assert_eq!(preview.incoming_counts.routine_definitions, 0);
+    assert_eq!(preview.incoming_counts.routine_occurrences, 0);
+    let current = migrated
+        .change_routine(ChangeRoutineInput {
+            expected_generation: saved.generation,
+            expected_date: chrono::Local::now().date_naive().to_string(),
+            change: RoutineChange::Create {
+                title: "Review the sample plan".into(),
+                schedule: RoutineSchedule::Weekly { target: 2 },
+            },
+        })
+        .unwrap();
+    assert_eq!(
+        migrated
+            .preview_import(&legacy, "legacy.json".into())
+            .unwrap_err()
+            .code,
+        "unsafe_legacy_import"
+    );
+    assert_eq!(migrated.load_workspace().unwrap(), current);
+    // A routine-only write on the upgraded profile must schedule recovery.
+    assert_eq!(wait_for(&migrated).state, BackupState::Ready);
+    let (full, _) = latest_export(&backups).unwrap();
+    assert_eq!(full, migrated.export_bytes().unwrap());
+    let target = restore(&mut service, &full);
+    assert_eq!(RecordSet::from(&target), RecordSet::from(&current));
 }

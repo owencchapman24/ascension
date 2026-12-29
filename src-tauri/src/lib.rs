@@ -8,6 +8,7 @@ pub mod progress;
 mod restore_diagnostics;
 #[cfg(test)]
 mod restore_stress_tests;
+pub mod routines;
 pub mod service;
 mod storage;
 pub mod study;
@@ -40,6 +41,7 @@ pub fn run() {
             commands::reorder_objectives,
             commands::record_checkpoint,
             commands::change_flow,
+            commands::change_routine,
             commands::create_capture,
             commands::update_capture,
             commands::promote_capture,

@@ -260,6 +260,31 @@ impl WorkspaceService {
             })
     }
 
+    pub fn change_routine(
+        &mut self,
+        input: crate::routines::ChangeRoutineInput,
+    ) -> Result<Workspace, CommandError> {
+        self.repository
+            .change(&input.expected_generation, |workspace| {
+                // Read the local calendar inside the write lock, including after
+                // a wait across midnight. The renderer cannot backdate a log.
+                let now = chrono::Local::now();
+                if input.expected_date != now.date_naive().to_string() {
+                    return Err(CommandError::new(
+                        "conflict",
+                        "The local date changed. Reload and review today's routines.",
+                    ));
+                }
+                crate::routines::change(
+                    &mut workspace.routines,
+                    input.change,
+                    now.date_naive(),
+                    &now.to_utc()
+                        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                )
+            })
+    }
+
     pub fn create_capture(
         &mut self,
         input: inbox::CreateCaptureInput,
@@ -454,8 +479,10 @@ impl WorkspaceService {
                 "Legacy v5 includes daily Work and checkpoint history. The inbox starts empty. Older files cannot replace existing captures.".into()
             } else if source_schema == 6 {
                 "Legacy v6 includes the inbox and saved actions. Project Flow starts empty. Older files cannot replace saved steps or references.".into()
+            } else if source_schema == 7 {
+                "Legacy v7 includes Project Flow. Routines start empty. Older files cannot replace saved routines or their history.".into()
             } else {
-                "Complete replacement includes queued actions, step status, references, captures, links, promotions and replay identities, objective lifecycle and priority, factual checkpoints, Work, reward history, schedule epochs, frozen study protocols, assignments, outcomes and corrections, exposures, burden, reflections, construction preferences, and all River Reach construction, reservations, spending, layouts, command history, and Chronicle. History absent from this file will be removed. A complete recovery backup is saved first.".into()
+                "Complete replacement includes routines and their history, queued actions, step status, references, captures, links, promotions and replay identities, objective lifecycle and priority, factual checkpoints, Work, reward history, schedule epochs, frozen study protocols, assignments, outcomes and corrections, exposures, burden, reflections, construction preferences, and all River Reach construction, reservations, spending, layouts, command history, and Chronicle. History absent from this file will be removed. A complete recovery backup is saved first.".into()
             },
         })
     }

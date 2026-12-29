@@ -1022,6 +1022,7 @@ fn legacy_formats_cannot_erase_world_history_and_current_restore_replays_exactly
     old.as_object_mut().unwrap().remove("daily");
     old.as_object_mut().unwrap().remove("inbox");
     old.as_object_mut().unwrap().remove("flow");
+    old.as_object_mut().unwrap().remove("routines");
     assert_eq!(
         f.service
             .preview_import(

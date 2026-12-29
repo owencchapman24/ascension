@@ -305,6 +305,8 @@ pub(crate) fn table_operation(action: &'static str, table: &str) {
         "capture_commands" => "capture_commands",
         "flow_steps" => "flow_steps",
         "flow_references" => "flow_references",
+        "routine_definitions" => "routine_definitions",
+        "routine_occurrences" => "routine_occurrences",
         _ => "other_table",
     };
     change(|attempt| {
