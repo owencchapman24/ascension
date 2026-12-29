@@ -71,6 +71,9 @@ p { margin: 0 0 16px; }
 .progress-panel { background: white; border: 1px solid #cdd9d6; border-radius: 12px; padding: 22px 28px; margin-bottom: 24px; }
 .progress-panel > details > summary { cursor: pointer; color: #215e58; font-size: 1.1rem; font-weight: 600; }
 .progress-panel > details[open] > summary { margin-bottom: 20px; }
+.acceptance-receipt { margin: 20px 0; padding: 18px 20px; background: #eff7f3; border: 1px solid #b6d3c7; border-radius: 10px; }
+.acceptance-receipt strong { color: #185950; font-size: 1.06rem; }
+.acceptance-receipt p { margin: 4px 0 14px; }
 .check-label { display: flex; align-items: flex-start; gap: 10px; font-weight: 400; margin-bottom: 16px; }
 .check-label input { width: auto; flex: 0 0 auto; margin-top: 7px; }
 .criterion-summary, .review-snapshot, .progress-editor, .accomplishments, .reward-summary { margin: 24px 0; border-top: 1px solid #dbe4e0; padding-top: 20px; }

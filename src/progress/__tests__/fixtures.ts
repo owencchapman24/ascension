@@ -27,6 +27,7 @@ export const progressWorkspace: Workspace = {
   inbox: { captures: [], commands: [] },
   flow: { steps: [], references: [] },
   routines: { definitions: [], occurrences: [] },
+  identity: { steward: null },
   daily: { objectives: [{ objective_id: id(2), status: "active", priority: 0, revision: 1, updated_at: timestamp }], checkpoints: [], commands: [] },
   world: { chapter: null, spending: [], commands: [] },
   study: emptyStudy,

@@ -6,15 +6,18 @@ import * as api from "../../platform/client";
 import type { Workspace } from "../../platform/client";
 import ProgressPanel from "../ProgressPanel";
 import { criterion, evidence, id, progressWorkspace, snapshot, timestamp } from "./fixtures";
+import { manifest } from "../../study/__tests__/fixtures";
+import { queuedWorld } from "../../world/__tests__/fixtures";
 
 vi.mock("../../platform/client", async (original) => ({ ...(await original<typeof api>()), saveCriterion: vi.fn(), lockCriterion: vi.fn(), recordEvidence: vi.fn(), reviewProgress: vi.fn(), acceptProgress: vi.fn(), correctAcceptance: vi.fn(), rejectReview: vi.fn() }));
 const dirtyChanged = vi.fn();
+const visit = vi.fn();
 function Harness({ initial = progressWorkspace }: { initial?: Workspace }) {
   const [workspace, setWorkspace] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  return <><p>Saved balance: {workspace.progress.wallet_bc}</p>{error && <p role="alert">{error}</p>}
-    <fieldset disabled={busy}><ProgressPanel workspace={workspace} objective={workspace.objectives[0]} busy={busy} onDirtyChange={dirtyChanged}
+  return <><h2 id="work-heading" tabIndex={-1}>Work</h2><p>Saved balance: {workspace.progress.wallet_bc}</p>{error && <p role="alert">{error}</p>}
+    <fieldset disabled={busy}><ProgressPanel workspace={workspace} objective={workspace.objectives[0]} busy={busy} onDirtyChange={dirtyChanged} onVisitWorld={visit}
       onMutation={async (task) => { setBusy(true); setError(""); try { setWorkspace(await task()); return true; } catch (failure) { setError(api.normalizeError(failure).message); return false; } finally { setBusy(false); } }} /></fieldset></>;
 }
 async function ready(initial = progressWorkspace) {
@@ -140,6 +143,90 @@ describe("progress review", () => {
     expect(screen.queryByRole("button", { name: "Accept qualifying progress" })).not.toBeInTheDocument();
   });
 
+  it("waits for a ledger entry and reveals its funding effect only on request", async () => {
+    const chapter = { ...queuedWorld.chapter!, queue: { ...queuedWorld.chapter!.queue!, reserved_bc: 0 } };
+    const world = { ...accepted.world, chapter };
+    const committed = { ...accepted, world };
+    vi.mocked(api.acceptProgress).mockResolvedValue({ workspace: committed, result: {
+      acceptance_id: id(16), grant_id: id(17), issued_bc: 4, balance_bc: 4, retained_reward: false,
+    } });
+    const user = await ready({ ...reviewed, world });
+    await user.click(screen.getByRole("button", { name: "Accept qualifying progress" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Progress accepted and saved");
+    expect(screen.queryByText(/affordable|Build Credits issued|Visit the Commonwealth/)).toBeNull();
+    await user.click(screen.getByLabelText("Show fictional rewards"));
+    expect(screen.getByRole("status")).toHaveTextContent("4 Build Credits issued. Your queued Survey Lodge is now affordable.");
+    expect(visit).not.toHaveBeenCalled();
+    await user.click(screen.getByLabelText("Show fictional rewards"));
+    expect(screen.queryByText(/affordable|Build Credits issued|Visit the Commonwealth/)).toBeNull();
+    await user.click(screen.getByLabelText("Show fictional rewards"));
+    await user.click(screen.getByRole("button", { name: "Continue working" }));
+    expect(screen.getByRole("heading", { name: "Work" })).toHaveFocus();
+    expect(visit).not.toHaveBeenCalled();
+    expect(screen.queryByText(/affordable/)).toBeNull();
+    expect(api.acceptProgress).toHaveBeenCalledOnce();
+    expect(committed.world.chapter.queue.reserved_bc).toBe(0);
+  });
+
+  it("shows the one saved grant on retry and enters World only on explicit request", async () => {
+    const world = { ...accepted.world, chapter: { ...queuedWorld.chapter!, queue: { ...queuedWorld.chapter!.queue!, reserved_bc: 0 } } };
+    vi.mocked(api.acceptProgress).mockRejectedValueOnce(new Error("Lost reply")).mockResolvedValueOnce({
+      workspace: { ...accepted, world },
+      result: { acceptance_id: id(16), grant_id: id(17), issued_bc: 4, balance_bc: 4, retained_reward: false },
+    });
+    const user = await ready({ ...reviewed, world });
+    await user.click(screen.getByLabelText("Show fictional rewards"));
+    await user.click(screen.getByRole("button", { name: "Accept qualifying progress" }));
+    expect(screen.queryByText(/issued once|affordable|Visit the Commonwealth/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Accept qualifying progress" }));
+    expect(screen.getByRole("status")).toHaveTextContent("4 Build Credits issued once for this accomplishment.");
+    expect(screen.getByRole("status")).not.toHaveTextContent(/now affordable/);
+    expect(visit).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Visit the Commonwealth" }));
+    expect(visit).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/affordable/)).toBeNull();
+  });
+
+  it.each(["e00", "e01"] as const)("withholds strategic feedback during active %s", async (phase) => {
+    const study = { ...accepted.study, manifests: [{ ...manifest, phase }] };
+    vi.mocked(api.acceptProgress).mockResolvedValue({ workspace: { ...accepted, study }, result: {
+      acceptance_id: id(16), grant_id: id(17), issued_bc: 4, balance_bc: 4, retained_reward: false,
+    } });
+    const user = await ready({ ...reviewed, study });
+    await user.click(screen.getByLabelText("Show fictional rewards"));
+    await user.click(screen.getByRole("button", { name: "Accept qualifying progress" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Progress accepted and saved");
+    expect(screen.queryByText(/Visit the Commonwealth|Continue working/)).toBeNull();
+  });
+
+  it("shows an existing entitlement as retained on a later acceptance of the same slot", async () => {
+    const previous = { ...accepted.progress.acceptances[0], status: "historical" as const, correction_id: id(22) };
+    const current = { ...accepted.progress.acceptances[0], id: id(23), snapshot_id: id(24) };
+    const review = { ...snapshot, id: current.snapshot_id };
+    const initial = { ...accepted, progress: { ...accepted.progress, acceptances: [previous], snapshots: [review] } };
+    const committed: Workspace = { ...initial, generation: id(101), progress: { ...initial.progress,
+      acceptances: [previous, current], snapshots: [{ ...review, disposition: "accepted" }] } };
+    vi.mocked(api.acceptProgress).mockResolvedValue({ workspace: committed,
+      result: { acceptance_id: current.id, grant_id: id(17), issued_bc: 0, balance_bc: 4, retained_reward: true } });
+    const user = await ready(initial);
+    await user.click(screen.getByLabelText("Show fictional rewards"));
+    await user.click(screen.getByRole("button", { name: "Accept qualifying progress" }));
+    expect(screen.getByRole("status")).toHaveTextContent("4 Build Credits retained from the earlier acceptance. No new credits issued.");
+    expect(screen.getByText("Saved balance: 4")).toBeInTheDocument();
+  });
+
+  it("does not describe an unsupported award from a result without its ledger entry", async () => {
+    vi.mocked(api.acceptProgress).mockResolvedValue({
+      workspace: { ...accepted, progress: { ...accepted.progress, ledger: [] } },
+      result: { acceptance_id: id(16), grant_id: id(17), issued_bc: 4, balance_bc: 4, retained_reward: false },
+    });
+    const user = await ready(reviewed);
+    await user.click(screen.getByLabelText("Show fictional rewards"));
+    await user.click(screen.getByRole("button", { name: "Accept qualifying progress" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Progress accepted and saved");
+    expect(screen.queryByText(/Visit the Commonwealth|Continue working/)).toBeNull();
+  });
+
   it("displays the exact newly committed review even when the clock moved backward", async () => {
     const earlierClock = { ...snapshot, id: id(25), reviewed_at: "2026-10-18T12:00:00.000Z", factual_summary: "Fresh review after correcting the explanation." };
     vi.mocked(api.reviewProgress).mockResolvedValue({ workspace: { ...reviewed, progress: { ...reviewed.progress, snapshots: [snapshot, earlierClock] } }, snapshot: earlierClock });
@@ -164,7 +251,7 @@ describe("progress review", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("The response was interrupted.");
     await user.click(screen.getByRole("button", { name: "Accept qualifying progress" }));
     expect(vi.mocked(api.acceptProgress).mock.calls[1][0]).toEqual(vi.mocked(api.acceptProgress).mock.calls[0][0]);
-    expect(await screen.findByRole("status")).toHaveTextContent("Its acceptance is now retracted; the correction remains in effect.");
+    expect(await screen.findByRole("status")).toHaveTextContent("Its acceptance is now retracted. The correction remains in effect.");
     expect(screen.queryByText("Progress accepted and saved on this device.")).not.toBeInTheDocument();
     expect(screen.getByText("Acceptance retracted")).toBeInTheDocument();
     expect(screen.getByText("Saved balance: 4")).toBeInTheDocument();

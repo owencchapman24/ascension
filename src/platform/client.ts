@@ -20,7 +20,18 @@ export interface Workspace {
   inbox: { captures: Capture[]; commands: CaptureCommand[] };
   flow: { steps: FlowStep[]; references: FlowReference[] };
   routines: { definitions: Routine[]; occurrences: RoutineOccurrence[] };
+  identity: { steward: Steward | null };
 }
+export interface StewardStyle {
+  name: string;
+  title: string;
+  emblem: "heron" | "fox" | "owl";
+  crest: "beacon" | "bridge" | "star";
+  palette: "tide" | "clay" | "pine";
+}
+export interface Steward extends StewardStyle, RecordMetadata {}
+export type SaveStewardInput = GenerationInput & StewardStyle;
+
 export type RoutineSchedule =
   | { kind: "scheduled"; weekdays: number[]; keep_open: boolean }
   | { kind: "weekly"; target: number };
@@ -161,7 +172,7 @@ export interface ProgressState {
   grants: RewardGrant[]; ledger: LedgerEntry[]; audit: AuditEvent[]; commands: CommittedCommand[]; wallet_bc: number;
 }
 export interface SettlementResult { acceptance_id: string; grant_id: string | null; issued_bc: number; balance_bc: number; retained_reward: boolean }
-export interface RecordCounts { projects: number; objectives: number; actions: number; notes: number; criteria: number; evidence: number; snapshots: number; acceptances: number; corrections: number; grants: number; ledger: number; commands: number; wallet_bc: number; opportunities: number; assignments: number; outcome_events: number; study_manifests: number; schedule_epochs: number; exposures: number; burdens: number; reflections: number; world_commands: number; world_spends: number; world_buildings: number; world_reserved_bc: number; world_spent_bc: number; world_funded_sites: number; world_endings: number; objective_planning: number; checkpoints: number; checkpoint_commands: number; captures: number; capture_commands: number; flow_steps: number; flow_references: number; routine_definitions: number; routine_occurrences: number }
+export interface RecordCounts { projects: number; objectives: number; actions: number; notes: number; criteria: number; evidence: number; snapshots: number; acceptances: number; corrections: number; grants: number; ledger: number; commands: number; wallet_bc: number; opportunities: number; assignments: number; outcome_events: number; study_manifests: number; schedule_epochs: number; exposures: number; burdens: number; reflections: number; world_commands: number; world_spends: number; world_buildings: number; world_reserved_bc: number; world_spent_bc: number; world_funded_sites: number; world_endings: number; objective_planning: number; checkpoints: number; checkpoint_commands: number; captures: number; capture_commands: number; flow_steps: number; flow_references: number; routine_definitions: number; routine_occurrences: number; stewards: number }
 export interface ExportResult { file_name: string }
 export interface BackupStatus { state: "checking" | "idle" | "running" | "ready" | "warning"; latest_successful_day: string | null; snapshot_count: number; warning: string | null }
 export interface ImportPreview {
@@ -208,6 +219,7 @@ async function command<T>(name: string, input?: object): Promise<T> {
 }
 
 export const loadWorkspace = () => command<Workspace>("load_workspace");
+export const saveSteward = (input: SaveStewardInput) => command<Workspace>("save_steward", input);
 export const changeRoutine = (input: ChangeRoutineInput) => command<Workspace>("change_routine", input);
 export const changeFlow = (input: ChangeFlowInput) => command<Workspace>("change_flow", input);
 export const createCapture = (input: CreateCaptureInput) => command<CaptureResult>("create_capture", input);

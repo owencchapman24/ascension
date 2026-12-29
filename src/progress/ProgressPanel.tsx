@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import * as api from "../platform/client";
+import AcceptanceFeedback, { type Receipt } from "./AcceptanceFeedback";
 import type { Assistance, Criterion, EvidenceKind, EvidencePolicy, EvidenceStatus, Objective, Workspace } from "../platform/client";
 
 interface Props {
@@ -8,6 +9,7 @@ interface Props {
   busy: boolean;
   onMutation: (task: () => Promise<Workspace>, message: string) => Promise<boolean>;
   onDirtyChange: (dirty: boolean) => void;
+  onVisitWorld: () => void;
 }
 type Mode = "criterion" | "evidence" | "review" | "correction" | null;
 const policyNames: Record<EvidencePolicy, string> = {
@@ -35,7 +37,7 @@ function AssistanceField({ id, value, onChange }: { id: string; value: Assistanc
     </select></div>;
 }
 
-export default function ProgressPanel({ workspace, objective, busy, onMutation, onDirtyChange }: Props) {
+export default function ProgressPanel({ workspace, objective, busy, onMutation, onDirtyChange, onVisitWorld }: Props) {
   const progress = workspace.progress;
   const criteria = progress.criteria.filter((item) => item.parent_id === objective.id);
   const latest = criteria.filter((item) => !criteria.some((other) => other.criterion_lineage_id === item.criterion_lineage_id && other.criterion_version > item.criterion_version));
@@ -55,7 +57,7 @@ export default function ProgressPanel({ workspace, objective, busy, onMutation, 
   const [selectedSnapshotId, setSelectedSnapshotId] = useState("");
   const [lockConfirmed, setLockConfirmed] = useState(false);
   const [formError, setFormError] = useState("");
-  const [acceptanceFeedback, setAcceptanceFeedback] = useState("");
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const intent = useRef<api.AcceptProgressInput | null>(null);
   const evidence = progress.evidence.filter((item) => item.criterion_id === criterion?.id);
@@ -76,7 +78,7 @@ export default function ProgressPanel({ workspace, objective, busy, onMutation, 
 
   function closeDraft() { setMode(null); setFormError(""); }
   function editCriterion(item?: Criterion) {
-    setAcceptanceFeedback("");
+    setReceipt(null);
     setCriterionDraft(item ? {
       criterion_lineage_id: item.criterion_lineage_id, description: item.description,
       allocation_bc: progress.slots.find((candidate) => candidate.id === item.reward_slot_id)?.allocation_bc ?? 0,
@@ -86,13 +88,13 @@ export default function ProgressPanel({ workspace, objective, busy, onMutation, 
     setMode("criterion"); setFormError("");
   }
   function startReview() {
-    setAcceptanceFeedback("");
+    setReceipt(null);
     setSummary(""); setAssistance("none"); setReferences(currentEvidence.map((item) => item.id)); setMode("review"); setFormError("");
   }
   async function saveDraft(event: FormEvent) {
     event.preventDefault();
     if (busy || !mode) return;
-    setAcceptanceFeedback("");
+    setReceipt(null);
     setFormError("");
     const expected_generation = workspace.generation;
     if (mode === "criterion") {
@@ -127,7 +129,8 @@ export default function ProgressPanel({ workspace, objective, busy, onMutation, 
   }
   async function accept() {
     if (!snapshot || !criterion || busy) return;
-    setAcceptanceFeedback("");
+    setReceipt(null);
+    const retry = intent.current?.reviewed_snapshot_id === snapshot.id;
     if (!intent.current || intent.current.reviewed_snapshot_id !== snapshot.id) {
       intent.current = { schema_version: 1, command_id: crypto.randomUUID(), expected_generation: workspace.generation,
         parent_id: objective.id, criterion_lineage_id: criterion.criterion_lineage_id, criterion_version: criterion.criterion_version,
@@ -135,32 +138,28 @@ export default function ProgressPanel({ workspace, objective, busy, onMutation, 
         evidence_refs: snapshot.evidence_refs, factual_summary: snapshot.factual_summary, assistance: snapshot.assistance };
     }
     const input = intent.current;
-    let currentStatus: api.Acceptance["status"] | undefined;
+    let feedback: Receipt | null = null;
     const saved = await onMutation(async () => {
       const response = await api.acceptProgress(input);
-      currentStatus = response.workspace.progress.acceptances.find((item) => item.id === response.result.acceptance_id)?.status;
+      feedback = { generation: response.workspace.generation, result: response.result, retry };
       return response.workspace;
-    }, "Acceptance request resolved. Saved history refreshed.");
+    }, "");
     if (saved) {
       intent.current = null;
-      setAcceptanceFeedback(currentStatus === "accepted" ? "Progress accepted and saved on this device."
-        : currentStatus === "retracted" ? "The original request was already recorded. Its acceptance is now retracted; the correction remains in effect."
-          : currentStatus === "historical" ? "The original request was already recorded. Its historical accomplishment is now reopened; the correction remains in effect."
-            : "The request was resolved. Review the saved accomplishment history for its current status.");
+      setReceipt(feedback);
     }
   }
 
   return <section className="progress-panel" aria-labelledby="progress-heading">
     <details>
       <summary id="progress-heading">Progress and evidence</summary>
-      {acceptanceFeedback && <p role="status" className="notice">{acceptanceFeedback}</p>}
       <p>Record what happened, review the declared criterion, and decide whether the evidence supports acceptance. Your next action remains independent of this review.</p>
       <label className="check-label"><input type="checkbox" checked={showRewards} onChange={(event) => setShowRewards(event.target.checked)} />Show fictional rewards</label>
       {showRewards && <div className="reward-summary"><p><strong>{progress.wallet_bc} Build Credits</strong> from the saved ledger.</p>
         <p>Each parent objective has a lifetime limit of four BC. Corrections retain fictional credit; retained credit is not proof of accepted work.</p></div>}
       {criterion ? <>
         <div className="field"><label htmlFor="progress-criterion">Criterion to review</label>
-          <select id="progress-criterion" value={criterion.criterion_lineage_id} disabled={!!mode || !!rejectReason} onChange={(event) => { setLineage(event.target.value); setLockConfirmed(false); setSelectedSnapshotId(""); intent.current = null; }}>
+          <select id="progress-criterion" value={criterion.criterion_lineage_id} disabled={!!mode || !!rejectReason} onChange={(event) => { setReceipt(null); setLineage(event.target.value); setLockConfirmed(false); setSelectedSnapshotId(""); intent.current = null; }}>
             {latest.map((item, index) => <option key={item.id} value={item.criterion_lineage_id}>{index + 1}. {item.description.slice(0, 70)} — version {item.criterion_version}</option>)}
           </select></div>
         <div className="criterion-summary">
@@ -262,6 +261,9 @@ export default function ProgressPanel({ workspace, objective, busy, onMutation, 
         </>}
         {snapshot.rejection_reason && <p>Rejection reason: {snapshot.rejection_reason}</p>}
       </section>}
+      {receipt && !mode && <AcceptanceFeedback workspace={workspace} receipt={receipt} showRewards={showRewards}
+        onContinue={() => { setReceipt(null); document.getElementById("work-heading")?.focus(); }}
+        onVisit={() => { setReceipt(null); onVisitWorld(); }} />}
       {acceptances.length > 0 && <section className="accomplishments" aria-labelledby="accomplishments-heading"><h3 id="accomplishments-heading">Accomplishment history</h3>
         <ul>{acceptances.map((item) => {
           const correctionRecord = progress.corrections.find((candidate) => candidate.id === item.correction_id);

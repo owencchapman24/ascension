@@ -76,6 +76,7 @@ function App() {
   const [worldDirty, setWorldDirty] = useState(false);
   const [worldBusy, setWorldBusy] = useState(false);
   const [worldModal, setWorldModal] = useState(false);
+  const [identityModal, setIdentityModal] = useState(false);
   const [worldEpoch, setWorldEpoch] = useState(0);
   const [view, setView] = useState<"work" | "world" | "chronicle">("work");
   const [inbox, setInbox] = useState<{ quick: boolean; launcher: HTMLElement } | null>(null);
@@ -83,6 +84,7 @@ function App() {
   const [routineLauncher, setRoutineLauncher] = useState<HTMLElement | null>(null);
   const [contextLauncher, setContextLauncher] = useState<HTMLElement | null>(null);
   const [worldVisited, setWorldVisited] = useState(false);
+  const worldButton = useRef<HTMLButtonElement>(null);
   const [progressEpoch, setProgressEpoch] = useState(0);
   const editorRef = useRef<HTMLElement>(null);
   const errorNoticeRef = useRef<HTMLDivElement>(null);
@@ -110,7 +112,12 @@ function App() {
   const lastConfirmed = [action?.updated_at, note?.updated_at, lastCheckpoint?.recorded_at].filter((value): value is string => !!value).sort().reverse()[0];
   const activeStudy = workspace?.study.manifests.find((item) => item.status === "active");
   const canOpenTools = !!workspace && view === "work" && !inbox && !flow && !contextLauncher && !routineLauncher && !editor && !guard && !preview
-    && !busy && !worldBusy && !worldModal && !dailyDirty && !progressDirty && !studyDirty;
+    && !busy && !worldBusy && !worldModal && !identityModal && !dailyDirty && !progressDirty && !studyDirty;
+
+  function openWorld() {
+    setView("world");
+    setWorldVisited(true);
+  }
 
   function openInbox(quick: boolean, launcher: HTMLElement) {
     setInbox({ quick, launcher });
@@ -262,14 +269,14 @@ function App() {
 
   return (
     <>
-    <main className="work-shell" inert={!!inbox || !!flow || !!contextLauncher || !!routineLauncher}>
+    <main className="work-shell" inert={!!inbox || !!flow || !!contextLauncher || !!routineLauncher || identityModal}>
       <header className="app-header">
         <div><p className="eyebrow">Your local workspace</p><h1>Ascension</h1></div>
         <span className="local-label">Stored on this device</span>
       </header>
       {workspace && <nav className="app-navigation" aria-label="Workspace views">
         <button type="button" disabled={worldModal || !!guard || !!preview} className={view === "work" ? "" : "secondary"} aria-current={view === "work" ? "page" : undefined} onClick={() => setView("work")}>Work</button>
-        <button type="button" disabled={worldModal || !!guard || !!preview} className={view === "world" ? "" : "secondary"} aria-current={view === "world" ? "page" : undefined} onClick={() => { setView("world"); setWorldVisited(true); }}>World</button>
+        <button type="button" ref={worldButton} disabled={worldModal || !!guard || !!preview} className={view === "world" ? "" : "secondary"} aria-current={view === "world" ? "page" : undefined} onClick={openWorld}>World</button>
         <button type="button" disabled={worldModal || !!guard || !!preview} className={view === "chronicle" ? "" : "secondary"} aria-current={view === "chronicle" ? "page" : undefined} onClick={() => { setView("chronicle"); setWorldVisited(true); }}>Chronicle</button>
         {view === "work" && <div className="capture-controls">
           <button type="button" className="secondary" aria-haspopup="dialog" disabled={!canOpenTools}
@@ -388,6 +395,7 @@ function App() {
           </section>
           <fieldset className="optional-controls" disabled={!!editor || dailyDirty || progressDirty || studyDirty}><legend className="visually-hidden">Objective organization controls</legend><ObjectiveManager workspace={workspace} busy={busy} onSelect={changeSelection} onMutation={(task, message) => perform(async () => { adopt(await task()); setNotice(message); })} /></fieldset>
           {selected && !editor && <fieldset className="optional-controls" disabled={studyDirty || dailyDirty}><legend className="visually-hidden">Progress and evidence controls</legend><ProgressPanel key={`${selected.id}:${progressEpoch}`} workspace={workspace} objective={selected} busy={busy}
+            onVisitWorld={() => { if (!activeStudy) { worldButton.current?.focus(); openWorld(); } }}
             onDirtyChange={setProgressDirty} onMutation={(task, message) => perform(async () => { adopt(await task()); setNotice(message); })} /></fieldset>}
           {!editor && <fieldset className="optional-controls" disabled={progressDirty || dailyDirty}><legend className="visually-hidden">Opportunity controls</legend><StudyPanel key={`study:${selected?.id ?? "none"}:${progressEpoch}`} workspace={workspace} objective={selected} busy={busy}
             onDirtyChange={setStudyDirty} onMutation={(task, message) => perform(async () => { adopt(await task()); setNotice(message); })} /></fieldset>}
@@ -445,7 +453,7 @@ function App() {
           </div>
           {worldVisited && <div hidden={view === "work"}>
             {activeStudy ? <section className="world-withheld" aria-labelledby="world-withheld-heading"><h2 id="world-withheld-heading">Strategic World is withheld during {activeStudy.phase.toUpperCase()}</h2><p>River Reach is separate from the fixed Horizon 1 presentation. Your saved province remains intact. Pause or leave the study explicitly in Work before playing.</p><button type="button" className="secondary" onClick={() => { setView("work"); queueMicrotask(() => { document.querySelectorAll<HTMLDetailsElement>(".study-panel > details, .study-settings").forEach((item) => { item.open = true; }); document.querySelector<HTMLElement>(".study-settings > summary")?.focus(); }); }}>Return to study settings</button></section>
-              : <Suspense fallback={<p role="status">Opening River Reach…</p>}><RiverReach key={`world:${worldEpoch}`} workspace={workspace} active={view !== "work"} chronicle={view === "chronicle"} busy={busy || !!guard || !!preview} onWorkspace={adopt} onDirtyChange={setWorldDirty} onPendingChange={setWorldBusy} onModalChange={setWorldModal} onReturnToWork={() => setView("work")} onChronicle={() => setView("chronicle")} /></Suspense>}
+              : <Suspense fallback={<p role="status">Opening River Reach…</p>}><RiverReach key={`world:${worldEpoch}`} workspace={workspace} active={view !== "work"} chronicle={view === "chronicle"} busy={busy || !!guard || !!preview} onWorkspace={adopt} onDirtyChange={setWorldDirty} onPendingChange={setWorldBusy} onModalChange={setWorldModal} onIdentityModalChange={setIdentityModal} onReturnToWork={() => setView("work")} onChronicle={() => setView("chronicle")} /></Suspense>}
           </div>}
           <footer className="records-panel">
             <div>
@@ -476,7 +484,7 @@ function App() {
             <caption>Record counts</caption>
             <thead><tr><th scope="col">Records</th><th scope="col">Local</th><th scope="col">Incoming</th></tr></thead>
             <tbody>
-              {(["projects", "objectives", "actions", "notes", "criteria", "evidence", "snapshots", "acceptances", "corrections", "grants", "ledger", "commands", "wallet_bc", "schedule_epochs", "study_manifests", "opportunities", "assignments", "outcome_events", "exposures", "burdens", "reflections", "world_commands", "world_spends", "world_buildings", "world_reserved_bc", "world_spent_bc", "world_funded_sites", "world_endings", "objective_planning", "checkpoints", "checkpoint_commands", "captures", "capture_commands", "flow_steps", "flow_references", "routine_definitions", "routine_occurrences"] as const).map((key) => (
+              {(["projects", "objectives", "actions", "notes", "criteria", "evidence", "snapshots", "acceptances", "corrections", "grants", "ledger", "commands", "wallet_bc", "schedule_epochs", "study_manifests", "opportunities", "assignments", "outcome_events", "exposures", "burdens", "reflections", "world_commands", "world_spends", "world_buildings", "world_reserved_bc", "world_spent_bc", "world_funded_sites", "world_endings", "objective_planning", "checkpoints", "checkpoint_commands", "captures", "capture_commands", "flow_steps", "flow_references", "routine_definitions", "routine_occurrences", "stewards"] as const).map((key) => (
                 <tr key={key}>
                   <th scope="row">{key === "wallet_bc" ? "Build Credits" : (key[0].toUpperCase() + key.slice(1)).replace(/_/g, " ")}</th>
                   <td>{preview.current_counts[key]}</td><td>{preview.incoming_counts[key]}</td>
