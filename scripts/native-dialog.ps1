@@ -25,7 +25,28 @@ public static class NativeDialogControls {
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsChild(IntPtr parent, IntPtr child);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint message, IntPtr wparam, string value, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW", ExactSpelling=true)]
+    private static extern IntPtr SendKey(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam, uint flags, uint timeout, out IntPtr result);
+    public static void TypePath(IntPtr hwnd, string path) {
+        // WM_SETTEXT can change the visible text while leaving the shell's
+        // cached Save destination untouched. Use the actual edit event path.
+        IntPtr result;
+        if (SendKey(hwnd, 0x00B1, IntPtr.Zero, (IntPtr)(-1), 2, 2000, out result) == IntPtr.Zero)
+            throw new InvalidOperationException("Cannot select the dialog file name.");
+        foreach (char c in path) {
+            if (SendKey(hwnd, 0x0102, (IntPtr)(int)c, (IntPtr)1, 2, 2000, out result) == IntPtr.Zero)
+                throw new InvalidOperationException("Cannot type the dialog file name.");
+        }
+    }
+    [DllImport("user32.dll", EntryPoint="SendMessageTimeoutW", CharSet=CharSet.Unicode, ExactSpelling=true)]
+    private static extern IntPtr ReadText(IntPtr hwnd, uint message, IntPtr capacity, [Out] StringBuilder text, uint flags, uint timeout, out IntPtr result);
+    public static string FileName(IntPtr hwnd) {
+        var text = new StringBuilder(32768);
+        IntPtr result;
+        if (ReadText(hwnd, 0x000D, (IntPtr)text.Capacity, text, 2, 2000, out result) == IntPtr.Zero)
+            throw new InvalidOperationException("Cannot verify the dialog file name.");
+        return text.ToString();
+    }
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
 }
 '@
@@ -95,12 +116,28 @@ if ($Action -eq 'Select') {
         $nativeControls | Where-Object { $_.class -in @('Edit', 'Button') } | ConvertTo-Json -Depth 3 | Write-Output
         throw 'Expected one native file-name edit control.'
     }
-    Assert-Control $edit[0].handle
-    # WM_SETTEXT fills the actual dialog; the real Save/Open button confirms it.
-    $result = [IntPtr]::Zero
-    if ([NativeDialogControls]::SendMessageTimeout($edit[0].handle, 0x000C, [IntPtr]::Zero, $SelectedPath, 2, 2000, [ref]$result) -eq [IntPtr]::Zero -or $result -eq [IntPtr]::Zero) {
-        throw 'The native file-name control rejected its value.'
+    # A newly visible Save dialog can still be setting its default filename.
+    # Identify the field by its expected initial value and read it back across
+    # multiple UI message turns. Never approve an unverified destination.
+    $handle = $edit[0].handle
+    Assert-Control $handle
+    if ($editId -eq 1001) {
+        $defaultName = if ($Title -eq 'Export saved Ascension records') { 'ascension-records' } else { 'ascension-recovery' }
+        while ([NativeDialogControls]::FileName($handle) -notin @($defaultName, "$defaultName.json")) {
+            if ([DateTime]::UtcNow -ge $deadline) { throw 'Save dialog did not initialize the expected file name.' }
+            Start-Sleep -Milliseconds 50
+            Assert-Control $handle
+        }
     }
+    $verified = $false
+    for ($attempt = 0; $attempt -lt 3 -and !$verified; $attempt++) {
+        Assert-Control $handle
+        [NativeDialogControls]::TypePath($handle, $SelectedPath)
+        Start-Sleep -Milliseconds 150
+        Assert-Control $handle
+        $verified = [NativeDialogControls]::FileName($handle) -ceq $SelectedPath
+    }
+    if (!$verified) { throw 'File name changed before confirmation. Refusing to continue.' }
 }
 Assert-Control $button[0].handle
 if (![NativeDialogControls]::PostMessage($button[0].handle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)) {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, readdir, rename, mkdir, unlink } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
+import { dropEmptyInbox, verifyInbox, verifyInboxReplay, verifyFirstCapture } from './native-inbox.mjs';
 
 export async function verifyDaily(h) {
   const { evaluate, clientSend, clickButton, typeAt, workspace, until, notice, root,
@@ -40,8 +41,8 @@ export async function verifyDaily(h) {
   await closeApplication();
   const db = new DatabaseSync(path.join(profile,'ascension.sqlite3'));
   try {
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version,6);
     db.exec('PRAGMA foreign_keys=ON;BEGIN IMMEDIATE');
+    dropEmptyInbox(db);
     for(const table of ['checkpoint_commands','work_checkpoints']) {
       assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n,0);db.exec(`DROP TABLE ${table}`);
     }
@@ -145,20 +146,25 @@ export async function verifyDaily(h) {
   await keyboard('Save where I stopped');await evaluate("document.querySelector('.checkpoint-editor').scrollIntoView({block:'start'})");await shot('daily-checkpoint.png');await clickButton('Discard checkpoint draft');
   checks.push('Installed Work stays first at normal and narrow window sizes without horizontal overflow; checkpoint/support are keyboard operable; checkpoint flow exercised with reduced-motion preference enabled (no screen-reader audit claimed)');
 
-  const full=await exportFile('daily-complete.json');
-  const unsafe={...full,schema_version:4};delete unsafe.daily;
+  const beforeInbox=await exportFile('daily-before-inbox.json');
+  const unsafe={...beforeInbox,schema_version:4};delete unsafe.daily;delete unsafe.inbox;
   const unsafePath=path.join(root,'daily-unsafe-v4.json');await writeFile(unsafePath,JSON.stringify(unsafe));
   const beforeUnsafe=await workspace();
   await clickButton('Import records');nativeDialog('Preview an Ascension export','Select',unsafePath);
   await until(()=>evaluate("Array.from(document.querySelectorAll('[role=alert]')).some(e=>e.textContent.includes('checkpoint')||e.textContent.includes('priority'))"),'unsafe v4 rejection');await ready();
   assert.deepEqual(await workspace(),beforeUnsafe);
-  checks.push('Installed modern v5 export includes exact objective order, checkpoint/correction/replay history and full authority; legacy v4 cannot erase Stage 4.5 history');
+  checks.push('Installed complete export includes exact objective order, checkpoint/correction/replay history and full authority; legacy v4 cannot erase Stage 4.5 history');
+
+  // Carry real captures and command receipts through all following restore,
+  // snapshot recovery, failed primary and optional restore-stress exercises.
+  const full = await verifyInbox(h, beforeInbox, timed);
 
   // A distinct fresh disposable profile verifies setup-free ordinary planning and
   // failed protection independently of the already-completed daily snapshot.
   await closeApplication();await until(async()=>{await rename(profile,path.join(root,'daily-original-profile'));return true;},'closed original disposable profile released');await mkdir(profile);
   await writeFile(backupsRoot,'Synthetic unavailable backup destination');
   await launch();
+  await verifyFirstCapture(h);
   let w=await workspace();w=await change('create_project',{title:'Synthetic ordinary work'});
   w=await change('create_objective',{project_id:w.projects[0].id,title:'Document one synthetic example',criterion:'The example records input and output.'});
   w=await change('save_work',{objective_id:w.objectives[0].id,description:'Write the synthetic input.',stop_condition:'One input is recorded.',note:'Continue with the output.'});
@@ -200,9 +206,12 @@ export async function verifyDaily(h) {
   await invoke('retry_backup');await until(async()=>(await invoke('backup_status')).state==='ready','same-day retry');
   assert.deepEqual(await readFile(path.join(backupsRoot,dailyFiles[0])),recoveryBytes,'Same local day never overwrites its verified snapshot');
   const preview=await invoke('preview_recovery');assert.equal(preview.incoming_counts.checkpoints,2);
+  assert.equal(preview.incoming_counts.captures,full.inbox.captures.length);
+  assert.equal(preview.incoming_counts.capture_commands,full.inbox.commands.length);
   await timed('snapshot_restore_ipc',()=>invoke('restore_import',{token:preview.token,expected_generation:preview.generation}));await refresh();
   await exactExport(full,'daily-snapshot-recovered.json');
   await closeApplication();await launch();await exactExport(full,'daily-snapshot-reopened.json');
+  await verifyInboxReplay(h);
   assert.deepEqual((await workspace()).world,full.world);
   checks.push('Complete installed SQLite recovery drill: verified daily snapshot reopened independently, same-day retry creates no new point, preview/confirmed recovery preserves exact organization/checkpoints/rewards/frozen studies/Chronicle and survives restart in a different disposable profile');
 
