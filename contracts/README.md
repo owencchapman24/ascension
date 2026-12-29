@@ -1,5 +1,9 @@
 # Ascension record and command contract
 
+## Stage 4.6C handoff
+
+[Copy project context](../docs/specs/STAGE_4_6C.md) produces human-readable text with no import path or authority to change records. It reuses `load_workspace` before preview and copy. The handoff draft lives in the dialog and stays out of storage, backups and exports. Database v8, interchange v7 and the IPC contract are unchanged.
+
 ## Stage 4.6B extension
 
 Database **v8** adds `flow_steps` and `flow_references` in migration 008. Complete interchange **v7** and the workspace add a required `flow` object with `steps` and `references` arrays, both normalized by ascending UUID. Each row counts once toward the existing 12,500 records and 12 MiB. Import previews include `flow_steps` and `flow_references`.

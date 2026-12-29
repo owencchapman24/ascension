@@ -2,6 +2,8 @@
 
 Ascension is a Windows-first, local-first workspace for resuming a concrete next action. [Stage 3b](docs/specs/STAGE_3B.md) adds prospective criteria, evidence, local acceptance, corrections, and fictional Build Credits. [Stage 3c](docs/specs/STAGE_3C.md) adds optional work opportunities, personal-study infrastructure, and a fixed restoration scene. [Stage 4](docs/specs/STAGE_4.md) adds River Reach, one optional strategy chapter of The Beacon Commonwealth. It requires no AI, account, or network service.
 
+[Stage 4.6C](docs/specs/STAGE_4_6C.md) adds a manual handoff from Work. See the [Stage 4.6C verification notes](docs/implementation/STAGE_4_6C_VERIFICATION.md).
+
 [Stage 4.6B](docs/specs/STAGE_4_6B.md) adds Project Flow for planning the steps after the current action. See the [Stage 4.6B verification notes](docs/implementation/STAGE_4_6B_VERIFICATION.md).
 
 [Stage 4.6A](docs/specs/STAGE_4_6A.md) adds Quick Capture and Inbox to the [Stage 4.5](docs/specs/STAGE_4_5.md) daily Work and recovery tools. See the [Stage 4.6A verification notes](docs/implementation/STAGE_4_6A_VERIFICATION.md) and the earlier [Stage 4.5 verification log](docs/implementation/STAGE_4_5_VERIFICATION.md).
@@ -22,6 +24,7 @@ The accepted stack is React + TypeScript + Vite, a Tauri 2 desktop shell, and pr
 - [ADR-0007: daily Work and recovery](docs/decisions/ADR-0007-daily-work-and-recovery.md)
 - [ADR-0008: durable captures and explicit promotion](docs/decisions/ADR-0008-capture-and-promotion.md)
 - [ADR-0009 — one current action and an ordered queue](docs/decisions/ADR-0009-project-flow.md)
+- [ADR-0010 — previewed plain-text handoff](docs/decisions/ADR-0010-context-handoff.md)
 - [Record, command, and interchange contracts](contracts/README.md)
 
 The [contract](contracts/README.md) describes database migration v8, complete interchange v7 and compatibility with v1–v6 files.
@@ -52,6 +55,15 @@ Use **Add reference** to save a label and a location such as a page number, file
 **Need a different way to start?** offers a smaller user-written action for this visit, another active priority, or rest. The main action and criterion remain saved. Rest creates no penalty or outcome. No timer or questionnaire is required.
 
 Expand **Progress and evidence** to review and lock a criterion before eligible work. Record concise evidence, save a review snapshot, inspect its complete registered basis, then accept, reject, or leave it pending. Locked criteria require prospective new versions; an objective's lifetime allocation never exceeds four fictional BC. Accepted progress and rewards are distinct. Corrections preserve history and retain issued credits while keeping the entitlement consumed. Reacceptance requires fresh review and cannot mint the original allocation again. **Show fictional rewards** reveals the ledger-derived balance; the normal work workflow remains available with it hidden.
+
+## Copy project context
+
+1. Focus an objective with a saved action. In Work, choose **Copy project context** next to **Project flow**.
+2. The objective title, action and stop condition are included. Optionally choose one recent checkpoint note, enter constraints for this copy and check the references to share.
+3. Choose **Preview context**. Read the full text, including any private paths or links. Use **Edit selection** to make changes.
+4. Choose **Copy to clipboard**, then paste wherever you choose. If clipboard access fails, the app selects the preview so you can press **Ctrl+C**.
+
+Closing clears the choices and constraints. Clipboard history and other apps may retain copied text. Ascension never reads the clipboard, opens the references or sends the text to another service.
 
 ## Optional opportunities and construction
 
@@ -146,6 +158,6 @@ Modern imports and saved workspaces are bounded to 12 MiB and 12,500 records acr
 
 ## Repository safety and contribution scope
 
-Follow [AGENTS.md](AGENTS.md). Use synthetic records in fixtures and diagnostics. Keep personal work, credentials, database files, runtime backups, installer output, and private exports out of Git. The [CI setup](docs/implementation/CI_SETUP.md) defines read-only pull-request checks for the frontend and Windows Rust suites; installed Windows verification remains a separate local gate. There is no release automation, and local build commands do not push or publish anything. Product scope expansion beyond Stage 4.6B requires separate owner authorization.
+Follow [AGENTS.md](AGENTS.md). Use synthetic records in fixtures and diagnostics. Keep personal work, credentials, database files, runtime backups, installer output, and private exports out of Git. The [CI setup](docs/implementation/CI_SETUP.md) defines read-only pull-request checks for the frontend and Windows Rust suites; installed Windows verification remains a separate local gate. There is no release automation, and local build commands do not push or publish anything. Product scope expansion beyond Stage 4.6C requires separate owner authorization.
 
 Restore replaces the workspace. Archiving hides work and factual correction preserves earlier accounts. See the [release and recovery guidance](docs/implementation/RELEASE_AND_RECOVERY.md) before any normal-profile upgrade.

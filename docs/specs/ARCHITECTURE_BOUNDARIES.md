@@ -1,5 +1,7 @@
 # Ascension architecture boundaries
 
+[Stage 4.6C](STAGE_4_6C.md) builds a plain-text handoff in the Work dialog from a narrow selection of saved fields and temporary constraints. The only external operation is a user-requested clipboard write after preview. The existing workspace read checks for changes. No new command, WebView capability, storage or integration is needed. See [ADR-0010](../decisions/ADR-0010-context-handoff.md).
+
 [Stage 4.6B](STAGE_4_6B.md) adds a per-objective queue, explicit step status and text references in database v8 and interchange v7. Rust validates ownership, ordering and action switches. The existing saved action remains the sole current text and stop condition. Checkpoints and opportunities retain their snapshots. References are inert and cannot become trusted evidence. See [ADR-0009](../decisions/ADR-0009-project-flow.md).
 
 [Stage 4.6A](STAGE_4_6A.md) adds typed local capture commands and a searchable inbox. Rust owns replay, validation and transactional objective creation. The frontend filters the current workspace in memory. Capture never registers evidence or issues credits. Database v7 and interchange v6 retain earlier authority and recovery boundaries. See [ADR-0008](../decisions/ADR-0008-capture-and-promotion.md).
