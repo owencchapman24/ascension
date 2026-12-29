@@ -20,6 +20,15 @@ describe("desktop command boundary", () => {
     await expect(client.loadWorkspace()).resolves.toBe(workspace);
     expect(invoke).toHaveBeenCalledWith("load_workspace");
   });
+  it("sends only an explicit project flow change for the reviewed objective and generation", async () => {
+    const input: client.ChangeFlowInput = { expected_generation: "version", objective_id: "goal",
+      change: { kind: "set_status", step_id: null, status: "blocked", blocked_reason: "Waiting for paper" } };
+    await client.changeFlow(input);
+    expect(invoke).toHaveBeenCalledWith("change_flow", { input });
+    vi.mocked(isTauri).mockReturnValue(false);
+    await expect(client.changeFlow(input)).rejects.toThrow("native desktop connection");
+    expect(invoke).toHaveBeenCalledOnce();
+  });
   it("keeps the inbox command boundary typed and preserves command identities", async () => {
     const create = { expected_generation: "generation", command_id: "create", text: "Check samples" };
     await client.createCapture(create);

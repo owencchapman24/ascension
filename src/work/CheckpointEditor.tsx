@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import * as api from "../platform/client";
 import type { StudyMutation } from "../study/OpportunityEditor";
+import { savedWorkVersion } from "./flow";
 
 export default function CheckpointEditor({ workspace, objective, correction, busy, onMutation, onClose }: {
   workspace: api.Workspace; objective: api.Objective; correction?: api.WorkCheckpoint;
@@ -8,6 +9,8 @@ export default function CheckpointEditor({ workspace, objective, correction, bus
 }) {
   const action = workspace.actions.find((item) => item.objective_id === objective.id);
   const savedNote = workspace.notes.find((item) => item.objective_id === objective.id);
+  const [savedVersion] = useState(() => savedWorkVersion(workspace, objective.id));
+  const changedWork = savedWorkVersion(workspace, objective.id) !== savedVersion;
   const missingObjective = !workspace.objectives.some((item) => item.id === objective.id);
   const [draft, setDraft] = useState({ note: correction?.note ?? "", reference: correction?.reference ?? "",
     description: action?.description ?? "", stop_condition: action?.stop_condition ?? "", resumption_note: savedNote?.text ?? "", correction_reason: "" });
@@ -18,6 +21,7 @@ export default function CheckpointEditor({ workspace, objective, correction, bus
   useEffect(() => { form.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus(); }, []);
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (changedWork && !pending.current) return;
     const fields: [keyof typeof draft, string, number, boolean][] = [
       ["note", "What changed", 8000, true], ["description", "Next action", 2000, true], ["stop_condition", "Stopping condition", 2000, true],
       ["resumption_note", "Resumption note", 8000, false], ["reference", "Supporting reference", 2000, false], ["correction_reason", "Correction reason", 2000, !!correction],
@@ -62,6 +66,7 @@ export default function CheckpointEditor({ workspace, objective, correction, bus
     <p className="muted">A personal account of work. Accomplishment acceptance stays in Progress and evidence.</p>
     {correction && <p>Correcting: <span className="preserve-text">{correction.note}</span></p>}
     {error && <p role="alert" className="field-error">{error}</p>}
+    {changedWork && !frozen && !missingObjective && <p role="alert" className="field-error">Saved work changed while you were editing. Copy any text you need before closing this draft and reviewing the current action.</p>}
     <fieldset className="optional-controls" disabled={busy}>
       <legend className="visually-hidden">Checkpoint details</legend>
       <label htmlFor="checkpoint-note">What changed?</label><textarea id="checkpoint-note" rows={2} readOnly={frozen} value={draft.note} onChange={(event) => change("note", event.target.value)} />
@@ -71,6 +76,6 @@ export default function CheckpointEditor({ workspace, objective, correction, bus
       <label htmlFor="checkpoint-resumption_note">Resumption note (optional)</label><textarea id="checkpoint-resumption_note" rows={2} readOnly={frozen} value={draft.resumption_note} onChange={(event) => change("resumption_note", event.target.value)} />
       <details><summary>Supporting reference (optional)</summary><label htmlFor="checkpoint-reference">Artifact or source reference</label><input id="checkpoint-reference" readOnly={frozen} value={draft.reference} onChange={(event) => change("reference", event.target.value)} /><p className="muted">Saved as an unverified reference. Files are not opened or scanned.</p></details>
     </fieldset>
-    <div className="button-row"><button type="submit" disabled={busy || needsRefresh || missingObjective}>{frozen ? "Retry same checkpoint" : correction ? "Save checkpoint correction" : "Save checkpoint"}</button>{(needsRefresh || frozen) && <button type="button" className="secondary" disabled={busy} onClick={() => void checkSaved()}>Check saved history and keep draft</button>}<button type="button" className="secondary" disabled={busy || frozen && !missingObjective} onClick={onClose}>Discard checkpoint draft</button></div>
+    <div className="button-row"><button type="submit" disabled={busy || needsRefresh || missingObjective || changedWork && !frozen}>{frozen ? "Retry same checkpoint" : correction ? "Save checkpoint correction" : "Save checkpoint"}</button>{(needsRefresh || frozen) && <button type="button" className="secondary" disabled={busy} onClick={() => void checkSaved()}>Check saved history and keep draft</button>}<button type="button" className="secondary" disabled={busy || frozen && !missingObjective} onClick={onClose}>Discard checkpoint draft</button></div>
   </form>;
 }
