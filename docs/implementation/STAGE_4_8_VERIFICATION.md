@@ -51,6 +51,16 @@ A separate comparison of all 15 reopened JSON files matched every field of the s
 | Installed executable | `E6B45D941643DAAC67D4D8DDD069CD8B90828429625A1F0B5B61CBE9EBF966C9` |
 | Complete synthetic export | `507407B345C9899007615F034A022BA5AC05CF20267D02483F895416EF8BB2BA` |
 
+## Pre-PR review
+
+Three cases needed corrections after the original installed run.
+
+- With two pending reviews, accepting the newest could move its receipt below an older claim. The receipt now follows the exact review identified by the saved acceptance. The player can inspect the remaining pending review separately. Tests cover both the first response and a retry after a lost response.
+- Refreshing a steward after a conflict could change the focused objective and discard an unsaved evidence or opportunity draft. While a Work draft is open, the editor keeps the entered text and explains how to return to Work before reloading. An integration test checks the evidence draft after closing the steward editor.
+- Import validation now checks the steward UUID against historical World identities. A regression test uses a canceled blueprint whose ID remains only in the command history. Preview rejects the collision and preserves the saved workspace.
+
+On application source `de4ce8e`, both TypeScript projects, the production build, all 234 frontend tests, Rust formatting, 245 Rust tests and strict Clippy passed. Four optional Rust benchmarks were ignored. All 12 verification modules passed syntax checks. The package hashes and installed results above identify the original build at `cfe8180`.
+
 ## Limits
 
 The checks cover synthetic data on one Windows environment. They do not measure productivity, screen-reader use or resilience to physical power loss. Offline controls apply to WebView2. This run cannot exclude intermittent issues beyond the tested scenarios. See the [Stage 4.5 recovery investigation](STAGE_4_5_VERIFICATION.md). No real studies, normal-profile upgrades, hosted CI or publication were involved.
