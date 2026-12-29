@@ -53,7 +53,8 @@ export async function verifyRestoreStress(h) {
   const sourcePath = resolveOwned('restore-stress-historical-source.json');
   const bytes = Buffer.from(JSON.stringify(full));
   await writeFile(sourcePath, bytes, { flag: 'wx' });
-  assert.equal(full.schema_version, 6);
+  assert.equal(full.schema_version, 7);
+  assert.ok(full.flow.steps.some(step => step.current_action_id) && full.flow.references.length);
   assert.ok(full.inbox.captures.some(capture => capture.promoted_objective_id) && full.inbox.commands.length > full.inbox.captures.length);
   assert.ok(full.daily.objectives.length && full.daily.checkpoints.length >= 2 && full.daily.commands.length >= 2);
   assert.ok(full.progress.acceptances.length && full.progress.grants.length && full.progress.ledger.length);
@@ -65,6 +66,7 @@ export async function verifyRestoreStress(h) {
     source: { file: 'restore-stress-historical-source.json', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
       objectives: full.objectives.length, checkpoints: full.daily.checkpoints.length, grants: full.progress.grants.length,
       captures: full.inbox.captures.length, capture_commands: full.inbox.commands.length,
+      flow_steps: full.flow.steps.length, flow_references: full.flow.references.length,
       assignments: full.study.assignments.length, world_commands: full.world.commands.length },
     derivation: { ...derivation, original_file: 'daily-complete.json', original_bytes: originalBytes.length,
       original_sha256: createHash('sha256').update(originalBytes).digest('hex') },
@@ -122,6 +124,8 @@ export async function verifyRestoreStress(h) {
       assert.equal(db.prepare('SELECT COUNT(*) n FROM work_checkpoints').get().n, full.daily.checkpoints.length);
       assert.equal(db.prepare('SELECT COUNT(*) n FROM captures').get().n, full.inbox.captures.length);
       assert.equal(db.prepare('SELECT COUNT(*) n FROM capture_commands').get().n, full.inbox.commands.length);
+      assert.equal(db.prepare('SELECT COUNT(*) n FROM flow_steps').get().n, full.flow.steps.length);
+      assert.equal(db.prepare('SELECT COUNT(*) n FROM flow_references').get().n, full.flow.references.length);
       assert.equal(db.prepare('SELECT COUNT(*) n FROM reward_grants').get().n, full.progress.grants.length);
       assert.equal(db.prepare('SELECT COUNT(*) n FROM world_commands').get().n, full.world.commands.length);
     } finally { db.close(); }
@@ -233,7 +237,7 @@ export async function verifyRestoreStress(h) {
     await clientSend('Page.reload');
     await until(() => evaluate("!!document.querySelector('#work-heading')"), 'stress changed Work view');
     const changed = await exportFile(`restore-stress-${label}-before.json`);
-    for (const key of ['projects', 'objectives', 'progress', 'study', 'world', 'daily', 'inbox', 'selected_objective_id']) assert.deepEqual(changed[key], full[key], 'Stress setup must preserve non-Work authority');
+    for (const key of ['projects', 'objectives', 'progress', 'study', 'world', 'daily', 'inbox', 'flow', 'selected_objective_id']) assert.deepEqual(changed[key], full[key], 'Stress setup must preserve planning and authority');
     return changed;
   }
   try {
