@@ -10,7 +10,7 @@ export default function Modal({ title, children, onCancel, launcher }: {
       const nextDialog = document.querySelector<HTMLElement>("[role=dialog]");
       const editorInput = Array.from(document.querySelectorAll<HTMLElement>(".editor-panel input, .editor-panel textarea, .progress-editor input, .progress-editor textarea, .progress-editor select, .checkpoint-editor textarea, .checkpoint-editor input, .study-editor[data-active-draft=true] input, .study-editor[data-active-draft=true] textarea, .study-editor[data-active-draft=true] select")).find((element) => !element.closest("[hidden], details:not([open])"));
       if (nextDialog) {
-        nextDialog.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
+        nextDialog.querySelector<HTMLElement>("[data-initial-focus]:not(:disabled)")?.focus();
         if (!nextDialog.contains(document.activeElement)) nextDialog.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
       } else if (editorInput && !editorInput.matches(":disabled")) {
         editorInput.focus();
@@ -23,7 +23,7 @@ export default function Modal({ title, children, onCancel, launcher }: {
     });
   }, [launcher]);
   useEffect(() => {
-    const target = ref.current?.querySelector<HTMLElement>("[data-initial-focus]") ?? ref.current?.querySelector<HTMLElement>("button");
+    const target = ref.current?.querySelector<HTMLElement>("[data-initial-focus]:not(:disabled)") ?? ref.current?.querySelector<HTMLElement>("button:not(:disabled)");
     target?.focus();
   }, [title]);
   return <div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true" aria-label={title} ref={ref} onKeyDown={(event) => {

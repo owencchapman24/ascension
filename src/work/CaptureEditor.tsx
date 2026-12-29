@@ -50,6 +50,21 @@ export default function CaptureEditor({ workspace, launcher, busy, draft, run, o
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   const [review, setReview] = useState("");
+  const saved = item && workspace.inbox.captures.find((entry) => entry.id === item.id);
+  // A refresh can make the original action unavailable. Never turn Link into
+  // a replacement or prevent exact replay of an unconfirmed promotion.
+  function unavailableReason() {
+    if (!item || pending) return "";
+    if (!saved) return "This capture is missing. Copy your draft before closing.";
+    if (saved.archived) return "This capture was archived. Restore it in the inbox before making changes.";
+    if (draft.kind === "link" || draft.kind === "promote") {
+      if (saved.promoted_objective_id) return "This capture was already promoted. Review it in the inbox.";
+      if (saved.linked_objective_id) return "This capture is already linked. Review the link in the inbox and unlink it before choosing another objective.";
+      if (draft.kind === "promote" && saved.completed) return "This capture was completed. Reopen it in the inbox before promoting it.";
+    }
+    return "";
+  }
+  const unavailable = unavailableReason();
   const dirty = !!pending || text !== (item?.text ?? "") || (draft.kind === "promote" && title !== draft.item.text)
     || !!criterion || !!projectId || !!objectiveId;
   useEffect(() => {
@@ -91,7 +106,7 @@ export default function CaptureEditor({ workspace, launcher, busy, draft, run, o
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || stale) return;
+    if (busy || stale || unavailable) return;
     const input = pending ?? request();
     if (!input) return;
     setError("");
@@ -110,7 +125,7 @@ export default function CaptureEditor({ workspace, launcher, busy, draft, run, o
       onWorkspace(next);
       setGeneration(next.generation); setError(""); setStale(false);
       const current = next.inbox.captures.find((entry) => entry.id === item?.id);
-      setReview(current && current.revision !== item?.revision ? "The capture changed. Review the saved text before continuing. " + current.text
+      setReview(current && (current.revision !== item?.revision || current.text !== item?.text) ? "The capture changed. Review the saved text before continuing. " + current.text
         : "Saved records refreshed. Review your draft before saving.");
     }, (failure) => setError(failure.message));
   }
@@ -124,7 +139,6 @@ export default function CaptureEditor({ workspace, launcher, busy, draft, run, o
   </Modal>;
 
   const noProject = draft.kind === "promote" && !workspace.projects.length && !dirty;
-  const missingItem = item && !workspace.inbox.captures.some((entry) => entry.id === item.id);
   return <Modal title={heading} launcher={launcher} onCancel={cancel}>
     {noProject ? <>
       <p>Create a project first, then return to the inbox to promote this capture.</p>
@@ -132,8 +146,7 @@ export default function CaptureEditor({ workspace, launcher, busy, draft, run, o
         <button type="button" className="secondary" onClick={onCancel}>Back to inbox</button></div>
     </> : <form onSubmit={submit} noValidate>
       {error && <p role="alert" className="field-error">{error}</p>}
-      {missingItem && !pending ? <p role="status" className="notice">This capture is missing. Copy your draft before closing.</p>
-        : review && <p role="status" className="notice preserve-text">{review}</p>}
+      {(unavailable || review) && <p role="status" className="notice preserve-text">{unavailable || review}</p>}
       {(draft.kind === "create" || draft.kind === "edit") && <div className="field">
         <label htmlFor="capture-text">{draft.kind === "create" ? "What do you want to remember?" : "Capture text"}</label>
         <input data-initial-focus id="capture-text" autoComplete="off" required readOnly={busy || !!pending} aria-describedby="capture-hint"
@@ -166,7 +179,7 @@ export default function CaptureEditor({ workspace, launcher, busy, draft, run, o
         <p className="muted">This permanently connects the capture to a new objective. Its criterion starts as a draft. Your focus stays in place.</p>
       </>}
       <div className="button-row">
-        <button type="submit" disabled={busy || stale || (!!missingItem && !pending)}>{busy ? "Saving…" : pending ? "Retry same request" : submitLabel}</button>
+        <button type="submit" disabled={busy || stale || !!unavailable}>{busy ? "Saving…" : pending ? "Retry same request" : submitLabel}</button>
         {stale && <button type="button" disabled={busy} onClick={refresh}>Refresh and keep draft</button>}
         <button type="button" className="secondary" disabled={busy} onClick={cancel}>Cancel</button>
       </div>

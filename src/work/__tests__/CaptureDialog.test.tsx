@@ -213,6 +213,38 @@ describe("Inbox", () => {
     expect(api.selectObjective).not.toHaveBeenCalled();
   });
 
+  it("does not replace another window's link after refreshing a stale draft", async () => {
+    const start = { ...workspace, objectives: [...workspace.objectives, { ...workspace.objectives[0], id: id(5), title: "Plan pots" }],
+      daily: { ...workspace.daily, objectives: [...workspace.daily.objectives, { ...workspace.daily.objectives[0], objective_id: id(5), priority: 1 }] } };
+    const user = await open(start);
+    await user.click(button("Inbox")); await user.click(action("Link"));
+    await user.selectOptions(dialog().getByLabelText("Existing objective"), id(5));
+    vi.mocked(api.updateCapture).mockRejectedValueOnce({ code: "conflict", message: "Saved records changed." });
+    const linked = { ...capture, linked_objective_id: id(2), revision: 2 };
+    vi.mocked(api.loadWorkspace).mockResolvedValue({ ...start, generation: id(211), inbox: { captures: [linked], commands: [] } });
+    await user.click(action("Link objective")); await user.click(action("Refresh and keep draft"));
+    expect(dialog().getByRole("status")).toHaveTextContent("already linked");
+    expect(dialog().getByLabelText("Existing objective")).toHaveValue(id(5));
+    expect(action("Link objective")).toBeDisabled();
+    fireEvent.submit(action("Link objective").closest("form")!);
+    expect(api.updateCapture).toHaveBeenCalledOnce();
+  });
+
+  it("shows different saved text at the same revision after a restore while keeping the draft", async () => {
+    const start = { ...workspace, inbox: { captures: [{ ...capture, revision: 2, text: "Compare packets by size" }], commands: [] } };
+    const user = await open(start);
+    await user.click(button("Inbox")); await user.click(action("Edit"));
+    const field = dialog().getByLabelText("Capture text");
+    await user.clear(field); await user.type(field, "Compare by price");
+    vi.mocked(api.updateCapture).mockRejectedValueOnce({ code: "conflict", message: "Saved records changed." });
+    const restored = { ...capture, revision: 2, text: "Compare packets by color" };
+    vi.mocked(api.loadWorkspace).mockResolvedValue({ ...workspace, generation: id(212), inbox: { captures: [restored], commands: [] } });
+    await user.click(action("Save changes")); await user.click(action("Refresh and keep draft"));
+    expect(dialog().getByRole("status")).toHaveTextContent(restored.text);
+    expect(field).toHaveValue("Compare by price");
+    expect(api.updateCapture).toHaveBeenCalledOnce();
+  });
+
   it("hands off to explicit project creation when there are no projects", async () => {
     const user = await open(noProject);
     await user.click(button("Inbox")); await user.click(action("Promote"));
@@ -244,6 +276,11 @@ describe("Inbox", () => {
     await user.type(outcome, criterion); await user.click(action("Create objective"));
     expect(dialog().getByRole("alert")).toHaveTextContent("Save unconfirmed");
     expect(outcome).toHaveValue(criterion);
+    await user.click(action("Cancel")); await user.click(action("Keep editing"));
+    expect(action("Retry same request")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(action("Keep editing")).toHaveFocus();
+    await user.click(action("Keep editing"));
     const first = structuredClone(vi.mocked(api.promoteCapture).mock.calls[0][0]);
     expect(first).toEqual({ expected_generation: workspace.generation, capture_id: capture.id, command_id: expect.any(String), project_id: id(1), title, criterion });
     await user.click(action("Retry same request"));

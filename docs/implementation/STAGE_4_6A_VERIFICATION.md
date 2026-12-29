@@ -8,13 +8,15 @@ Tested locally on Windows x64 from the PR #6 baseline `13a2884`. All test record
 | --- | --- |
 | `npm.cmd ci --cache .npm --no-audit --no-fund` | Installed from the existing lockfile |
 | `npm.cmd run typecheck` | Passed both TypeScript projects |
-| `npm.cmd test` | 158 passed in nine files |
+| `npm.cmd test` | 160 passed in nine files after review |
 | `npm.cmd run build` | Passed, 44 modules transformed |
 | `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check` | Passed |
 | `cargo test --manifest-path src-tauri/Cargo.toml --locked --offline -- --test-threads=1` | 207 passed, four existing opt-in performance benchmarks ignored |
 | `cargo clippy --manifest-path src-tauri/Cargo.toml --locked --offline --all-targets -- -D warnings` | Passed |
 
 Cargo used one build job. The first restricted run could not create junctions for two Windows tests. Both passed individually and during the complete rerun outside the sandbox. No test was disabled. Frontend keyboard coverage was updated to account for the new controls before project creation.
+
+The initial run passed 158 frontend tests. During review, two new tests and an extended promotion test reproduced three problems. A refreshed editor could overwrite a competing link, a restore could change the saved text without changing the revision, and returning to an unconfirmed promotion could leave keyboard focus outside the dialog. After the fixes, all three cases passed along with the full frontend suite, typecheck and build. The installed package hashes below refer to the initial validation before those frontend fixes.
 
 ## What the checks establish
 
