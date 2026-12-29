@@ -1,6 +1,6 @@
 pub(crate) mod json;
 use crate::domain::*;
-use crate::{daily, flow, inbox, progress, routines, study, world};
+use crate::{daily, flow, identity, inbox, progress, routines, study, world};
 use rusqlite::{Connection, MAIN_DB, OpenFlags, TransactionBehavior, params};
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
@@ -17,10 +17,13 @@ const DAILY_MIGRATION: &str = include_str!("../../migrations/006_daily.sql");
 const INBOX_MIGRATION: &str = include_str!("../../migrations/007_inbox.sql");
 const FLOW_MIGRATION: &str = include_str!("../../migrations/008_flow.sql");
 const ROUTINES_MIGRATION: &str = include_str!("../../migrations/009_routines.sql");
-pub(crate) const DB_SCHEMA_VERSION: u32 = 9;
+const IDENTITY_MIGRATION: &str = include_str!("../../migrations/010_identity.sql");
+pub(crate) const DB_SCHEMA_VERSION: u32 = 10;
 
 #[cfg(test)]
 mod flow_tests;
+#[cfg(test)]
+mod identity_tests;
 #[cfg(test)]
 mod inbox_tests;
 #[cfg(test)]
@@ -189,6 +192,10 @@ impl Repository {
             }
             if locked_version < 9 {
                 storage(transaction.execute_batch(ROUTINES_MIGRATION))?;
+                storage(transaction.pragma_update(None, "user_version", 9))?;
+            }
+            if locked_version < 10 {
+                storage(transaction.execute_batch(IDENTITY_MIGRATION))?;
                 storage(transaction.pragma_update(None, "user_version", DB_SCHEMA_VERSION))?;
             }
             read_workspace(&transaction)?;
@@ -449,7 +456,8 @@ pub(crate) fn read_legacy_snapshot(
         return Err(CommandError::storage());
     }
     let has_newer_tables: bool = storage(connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name IN ('routine_definitions','routine_occurrences')
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='stewards'
+          OR (?1<9 AND name IN ('routine_definitions','routine_occurrences'))
           OR (?1<8 AND name IN ('flow_steps','flow_references','flow_action_owner'))
           OR (?1=6 AND name IN ('captures','capture_commands')))",
         [version],
@@ -467,7 +475,10 @@ pub(crate) fn read_legacy_snapshot(
     if version < 8 {
         records.flow = None;
     }
-    records.routines = None;
+    if version < 9 {
+        records.routines = None;
+    }
+    records.identity = None;
     validate_records(&records)?;
     Ok(records)
 }
@@ -566,6 +577,11 @@ fn read_workspace_rows(connection: &Connection, version: u32) -> Result<Workspac
             routines::read(connection)?
         } else {
             routines::RoutineState::default()
+        },
+        identity: if version >= 10 {
+            identity::read(connection)?
+        } else {
+            identity::IdentityState::default()
         },
     };
     valid_id(&workspace.generation).map_err(|_| CommandError::storage())?;
@@ -691,6 +707,9 @@ pub(crate) fn apply_workspace_changes(
     if before.routines != after.routines {
         routines::sync(connection, &before.routines, &after.routines)?;
     }
+    if before.identity != after.identity {
+        identity::sync(connection, &before.identity, &after.identity)?;
+    }
     // A selection-only change reaches just this statement; no record is touched.
     storage(connection.execute(
         "UPDATE workspace_state SET generation=?1,selected_objective_id=?2 WHERE singleton=1",
@@ -714,6 +733,8 @@ fn replace_workspace_for_restore(
     workspace: &Workspace,
 ) -> Result<(), CommandError> {
     use crate::restore_diagnostics as diagnostic;
+    diagnostic::phase("clear_identity");
+    identity::clear(connection)?;
     diagnostic::phase("clear_routines");
     routines::clear(connection)?;
     diagnostic::phase("clear_flow");
@@ -802,6 +823,12 @@ fn replace_workspace_for_restore(
     flow::restore(connection, &workspace.flow)?;
     diagnostic::phase("restore_routines");
     routines::restore(connection, &workspace.routines)?;
+    diagnostic::phase("restore_identity");
+    identity::sync(
+        connection,
+        &identity::IdentityState::default(),
+        &workspace.identity,
+    )?;
     diagnostic::phase("update_workspace_state");
     storage(connection.execute(
         "UPDATE workspace_state SET generation=?1,selected_objective_id=?2 WHERE singleton=1",

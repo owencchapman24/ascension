@@ -40,6 +40,7 @@ fn no_legacy_export_can_erase_even_an_unused_routine_at_preview_or_commit() {
     let initial = repo.load().unwrap();
     let modern = RecordSet::from(&initial);
     let mut old = modern.clone();
+    old.identity = None;
     let saved = repo.change(&initial.generation, create).unwrap();
     for version in (1..=7).rev() {
         old.schema_version = version;
@@ -78,6 +79,7 @@ fn routine_envelope_metadata_and_ids_are_strict_across_collections() {
     let mut repo = Repository::open(&dir.path().join("db"), &dir.path().join("backups")).unwrap();
     let initial = repo.load().unwrap();
     let mut records = RecordSet::from(&initial);
+    records.identity = None;
     records.schema_version = 7;
     assert!(parse_import(&encoded_records(&records).unwrap()).is_err());
     records.schema_version = 8;
@@ -92,9 +94,12 @@ fn routine_envelope_metadata_and_ids_are_strict_across_collections() {
         json!({"occurrences":[]}),
         json!({"definitions":[],"occurrences":[],"reward":4}),
     ] {
-        for version in [7, 8] {
+        for version in [7, 8, 9] {
             let mut bad = original.clone();
             bad["schema_version"] = json!(version);
+            if version < 9 {
+                bad.as_object_mut().unwrap().remove("identity");
+            }
             bad["routines"] = value.clone();
             assert!(parse_import(&serde_json::to_vec(&bad).unwrap()).is_err());
         }
@@ -135,7 +140,7 @@ fn failed_routine_migration_preserves_v8_and_retries_without_rewriting_existing_
     drop(service);
     let c = Connection::open(&db).unwrap();
     c.execute_batch(
-        "DROP TABLE routine_occurrences; DROP TABLE routine_definitions;
+        "DROP TABLE stewards; DROP TABLE routine_occurrences; DROP TABLE routine_definitions;
          PRAGMA user_version=8; CREATE TABLE routine_occurrences(synthetic TEXT);",
     )
     .unwrap();
@@ -161,7 +166,7 @@ fn failed_routine_migration_preserves_v8_and_retries_without_rewriting_existing_
     assert_eq!(
         c.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))
             .unwrap(),
-        9
+        10
     );
 }
 
@@ -212,7 +217,7 @@ fn late_occurrence_failure_rolls_back_replacement_and_the_same_preview_can_retry
     let preview = service
         .preview_import(&bytes, "complete.json".into())
         .unwrap();
-    assert_eq!(preview.schema_version, 8);
+    assert_eq!(preview.schema_version, 9);
     assert_eq!(preview.current_counts.routine_definitions, 2);
     assert_eq!(preview.incoming_counts.routine_definitions, 1);
     assert_eq!(preview.incoming_counts.routine_occurrences, 1);

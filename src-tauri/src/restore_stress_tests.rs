@@ -4,6 +4,7 @@ use crate::{
     daily::*,
     domain::*,
     flow::{ChangeFlowInput, FlowChange},
+    identity::{Crest, Emblem, Palette, SaveStewardInput},
     inbox::{CreateCaptureInput, PromoteCaptureInput},
     progress::*,
     routines::{ChangeRoutineInput, OccurrenceStatus, RoutineChange, RoutineSchedule},
@@ -415,7 +416,7 @@ fn fixture() -> Fixture {
         .unwrap();
     let today = Local::now().date_naive();
     let monday = today - ChronoDuration::days(today.weekday().num_days_from_monday().into());
-    service
+    let w = service
         .change_routine(ChangeRoutineInput {
             expected_generation: w.generation,
             expected_date: today.to_string(),
@@ -425,6 +426,16 @@ fn fixture() -> Fixture {
                 slot: 1,
                 status: OccurrenceStatus::Done,
             },
+        })
+        .unwrap();
+    service
+        .save_steward(SaveStewardInput {
+            expected_generation: w.generation,
+            name: "Mira".into(),
+            title: "Bridgekeeper".into(),
+            emblem: Emblem::Owl,
+            crest: Crest::Bridge,
+            palette: Palette::Pine,
         })
         .unwrap();
     let complete = service.export_bytes().unwrap();
@@ -439,6 +450,7 @@ fn fixture() -> Fixture {
     assert_eq!(w.flow.references.len(), 1);
     assert_eq!(w.routines.definitions.len(), 1);
     assert_eq!(w.routines.occurrences.len(), 1);
+    assert_eq!(w.identity.steward.unwrap().name, "Mira");
     assert!(w.world.chapter.unwrap().completion.is_some());
     drop(service);
     let point = fs::read_dir(&backups)

@@ -101,7 +101,7 @@ fn save_input(workspace: &Workspace, note: Option<String>) -> SaveWorkInput {
 }
 
 fn assert_legacy_records_preserved(actual: &RecordSet, legacy: &RecordSet) {
-    assert_eq!(actual.schema_version, 8);
+    assert_eq!(actual.schema_version, 9);
     assert_eq!(actual.format, legacy.format);
     assert_eq!(actual.projects, legacy.projects);
     assert_eq!(actual.objectives, legacy.objectives);
@@ -154,7 +154,7 @@ fn initialization_and_restart_preserve_authoritative_records_and_selection() {
         connection
             .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
             .unwrap(),
-        9
+        10
     );
 }
 
@@ -780,10 +780,13 @@ fn every_saved_workspace_remains_within_the_reimportable_export_size_limit() {
     assert_eq!(fixture.service.load_workspace().unwrap(), original);
     assert!(fixture.restore(&bytes).unchanged);
 
-    // Mandatory empty sections must not strand a full v5, v6 or v7 export.
-    records.routines = None;
-    for version in [7, 6, 5] {
+    // Mandatory empty sections must not strand a full v5–v8 export.
+    records.identity = None;
+    for version in [8, 7, 6, 5] {
         records.schema_version = version;
+        if version == 7 {
+            records.routines = None;
+        }
         if version == 6 {
             records.flow = None;
         }
@@ -800,13 +803,13 @@ fn every_saved_workspace_remains_within_the_reimportable_export_size_limit() {
         let full = serde_json::to_vec_pretty(&records).unwrap();
         assert_eq!(full.len(), MAX_IMPORT_BYTES);
         let migrated = fixture.restore(&full).workspace;
-        let v8 = fixture.service.export_bytes().unwrap();
-        assert!(v8.len() <= MAX_IMPORT_BYTES);
+        let upgraded = fixture.service.export_bytes().unwrap();
+        assert!(upgraded.len() <= MAX_IMPORT_BYTES);
         assert_eq!(
-            serde_json::from_slice::<RecordSet>(&v8).unwrap(),
+            serde_json::from_slice::<RecordSet>(&upgraded).unwrap(),
             RecordSet::from(&migrated)
         );
-        assert!(fixture.restore(&v8).unchanged);
+        assert!(fixture.restore(&upgraded).unchanged);
     }
     // Stage 4.6A exported full-size v5 workspaces as compact v6 JSON.
     records.schema_version = 6;
@@ -1362,7 +1365,7 @@ fn valid_sqlite_with_corrupted_current_records_is_rejected_without_replacing_rec
             connection
                 .pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))
                 .unwrap(),
-            9
+            10
         );
         assert!(
             fs::read_dir(&fixture.backups)

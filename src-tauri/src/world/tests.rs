@@ -972,6 +972,18 @@ fn every_active_study_phase_withholds_h2_without_changing_h1_or_protocol_history
             .unwrap();
         let before = f.ws();
         assert_eq!(f.service.load_world().unwrap_err().code, "study_active");
+        let mut steward = crate::identity::SaveStewardInput {
+            expected_generation: before.generation.clone(),
+            name: "Rowan".into(),
+            title: String::new(),
+            emblem: crate::identity::Emblem::Heron,
+            crest: crate::identity::Crest::Star,
+            palette: crate::identity::Palette::Tide,
+        };
+        assert_eq!(
+            f.service.save_steward(steward.clone()).unwrap_err().code,
+            "study_active"
+        );
         let input = f.input(WorldOperation::SelectRoute {
             route: Route::BeaconMesh,
         });
@@ -1002,6 +1014,10 @@ fn every_active_study_phase_withholds_h2_without_changing_h1_or_protocol_history
                 acknowledgements: vec![],
             })
             .unwrap();
+        steward.expected_generation = f.ws().generation;
+        let saved = f.service.save_steward(steward).unwrap();
+        assert_eq!(saved.world, before.world);
+        assert_eq!(saved.identity.steward.unwrap().name, "Rowan");
         f.run(WorldOperation::SelectRoute {
             route: Route::BeaconMesh,
         });
@@ -1023,6 +1039,7 @@ fn legacy_formats_cannot_erase_world_history_and_current_restore_replays_exactly
     old.as_object_mut().unwrap().remove("inbox");
     old.as_object_mut().unwrap().remove("flow");
     old.as_object_mut().unwrap().remove("routines");
+    old.as_object_mut().unwrap().remove("identity");
     assert_eq!(
         f.service
             .preview_import(

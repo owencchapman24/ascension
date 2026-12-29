@@ -939,7 +939,10 @@ pub(crate) fn restore(c: &Connection, state: &WorldState) -> Result<(), CommandE
     Ok(())
 }
 fn allowed(c: &Connection) -> Result<(), CommandError> {
-    let study = crate::study::read(c)?;
+    ensure_available(&crate::study::read(c)?)
+}
+
+pub(crate) fn ensure_available(study: &crate::study::StudyState) -> Result<(), CommandError> {
     if study.manifests.iter().any(|m| {
         matches!(m.phase, Phase::E00 | Phase::E01) && study.status(&m.id) == StudyStatus::Active
     }) {

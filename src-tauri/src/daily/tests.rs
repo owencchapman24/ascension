@@ -276,11 +276,11 @@ fn complete_restore_preserves_daily_replay_and_rejects_unsafe_legacy() {
     let result = f.service.record_checkpoint(input.clone()).unwrap();
     let bytes = f.service.export_bytes().unwrap();
     let records: RecordSet = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(records.schema_version, 8);
+    assert_eq!(records.schema_version, 9);
     let mut target = Fixture::new();
     let preview = target
         .service
-        .preview_import(&bytes, "synthetic-v8.json".into())
+        .preview_import(&bytes, "synthetic-v9.json".into())
         .unwrap();
     assert_eq!(preview.incoming_counts.checkpoints, 1);
     let restored = target
@@ -303,6 +303,7 @@ fn complete_restore_preserves_daily_replay_and_rejects_unsafe_legacy() {
     legacy.inbox = None;
     legacy.flow = None;
     legacy.routines = None;
+    legacy.identity = None;
     assert_eq!(
         target
             .service
@@ -322,6 +323,7 @@ fn edited_lifecycle_alone_blocks_legacy_and_modern_malformed_history_is_rejected
     old.inbox = None;
     old.flow = None;
     old.routines = None;
+    old.identity = None;
     let w = f.workspace();
     f.service
         .set_objective_status(SetObjectiveStatusInput {
@@ -360,7 +362,7 @@ fn populated_v5_migration_preserves_ids_revisions_selected_focus_and_original_ba
     let source = Connection::open(&f.database).unwrap();
     source.backup(rusqlite::MAIN_DB, &database, None).unwrap();
     let old = Connection::open(&database).unwrap();
-    old.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE routine_occurrences; DROP TABLE routine_definitions; DROP TABLE flow_steps; DROP TABLE flow_references; DROP INDEX flow_action_owner; DROP TABLE capture_commands; DROP TABLE captures; DROP TABLE checkpoint_commands; DROP TABLE work_checkpoints; DROP TABLE objective_planning; PRAGMA user_version=5;").unwrap();
+    old.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE stewards; DROP TABLE routine_occurrences; DROP TABLE routine_definitions; DROP TABLE flow_steps; DROP TABLE flow_references; DROP INDEX flow_action_owner; DROP TABLE capture_commands; DROP TABLE captures; DROP TABLE checkpoint_commands; DROP TABLE work_checkpoints; DROP TABLE objective_planning; PRAGMA user_version=5;").unwrap();
     drop(old);
     let service = WorkspaceService::open(&database, &backups).unwrap();
     let migrated = service.load_workspace().unwrap();

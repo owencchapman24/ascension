@@ -165,7 +165,7 @@ fn fixture(service: &mut WorkspaceService, count: usize, opportunities: usize) -
 
 fn as_v4_database(path: &Path) {
     let c = Connection::open(path).unwrap();
-    c.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE routine_occurrences; DROP TABLE routine_definitions; DROP TABLE flow_steps; DROP TABLE flow_references; DROP INDEX flow_action_owner; DROP TABLE capture_commands; DROP TABLE captures; DROP TABLE checkpoint_commands; DROP TABLE work_checkpoints; DROP TABLE objective_planning; DROP TABLE world_commands; DROP TABLE world_spending; DROP TABLE world_chapter; PRAGMA user_version=4;").unwrap();
+    c.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE stewards; DROP TABLE routine_occurrences; DROP TABLE routine_definitions; DROP TABLE flow_steps; DROP TABLE flow_references; DROP INDEX flow_action_owner; DROP TABLE capture_commands; DROP TABLE captures; DROP TABLE checkpoint_commands; DROP TABLE work_checkpoints; DROP TABLE objective_planning; DROP TABLE world_commands; DROP TABLE world_spending; DROP TABLE world_chapter; PRAGMA user_version=4;").unwrap();
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn populated_v4_upgrade_preserves_reward_and_frozen_study_graph_with_coherent_ba
     assert_eq!(
         c.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))
             .unwrap(),
-        9
+        10
     );
     assert_eq!(
         c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r
