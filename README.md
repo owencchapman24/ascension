@@ -2,7 +2,7 @@
 
 Ascension is a Windows-first, local-first workspace for resuming a concrete next action. [Stage 3b](docs/specs/STAGE_3B.md) adds prospective criteria, evidence, local acceptance, corrections, and fictional Build Credits. [Stage 3c](docs/specs/STAGE_3C.md) adds optional work opportunities, personal-study infrastructure, and a fixed restoration scene. [Stage 4](docs/specs/STAGE_4.md) adds River Reach, one optional strategy chapter of The Beacon Commonwealth. It requires no AI, account, or network service.
 
-Stages 3a–4 are merged. [Stage 4.5](docs/specs/STAGE_4_5.md) adds objective organization, compact factual checkpoints, voluntary initiation support, easier ordinary planning, and automatic local recovery. Current evidence and limitations are in the [Stage 4.5 verification log](docs/implementation/STAGE_4_5_VERIFICATION.md). Historical [Stage 4](docs/implementation/STAGE_4_VERIFICATION.md), [Stage 3c](docs/implementation/STAGE_3C_VERIFICATION.md), [Stage 3b](docs/implementation/STAGE_3B_VERIFICATION.md), and [Stage 3a](docs/implementation/STAGE_3A_VERIFICATION.md#verification-closure--2026-10-19) reports remain separate.
+[Stage 4.6A](docs/specs/STAGE_4_6A.md) adds Quick Capture and Inbox to the [Stage 4.5](docs/specs/STAGE_4_5.md) daily Work and recovery tools. See the [Stage 4.6A verification notes](docs/implementation/STAGE_4_6A_VERIFICATION.md) and the earlier [Stage 4.5 verification log](docs/implementation/STAGE_4_5_VERIFICATION.md).
 
 The Work view keeps the next action and resumption note primary. Progress review, opportunity tracking, and World are optional. No timer, task click, or game action demonstrates accomplishment. There is no external verification runner, cloud sync, telemetry, payment, or automatic ingestion.
 
@@ -18,9 +18,18 @@ The accepted stack is React + TypeScript + Vite, a Tauri 2 desktop shell, and pr
 - [ADR-0005: opportunities and construction](docs/decisions/ADR-0005-opportunities-and-construction.md)
 - [ADR-0006: River Reach capacity and spending](docs/decisions/ADR-0006-river-reach-economy.md)
 - [ADR-0007: daily Work and recovery](docs/decisions/ADR-0007-daily-work-and-recovery.md)
+- [ADR-0008: durable captures and explicit promotion](docs/decisions/ADR-0008-capture-and-promotion.md)
 - [Record, command, and interchange contracts](contracts/README.md)
 
-The contract defines typed commands, stable identities, validation limits, complete interchange v5, and bounded legacy v1–v4 compatibility. Database migration v6 is separate from interchange versions.
+The [contract](contracts/README.md) describes database migration v7, complete interchange v6 and compatibility with v1–v5 files.
+
+## Save a thought
+
+In Work, choose **Quick capture** or press **Ctrl+Shift+Space**. Type one line and press **Enter**. You can do this before creating a project. **Escape** lets you cancel. If the connection drops before a save is confirmed, choose **Retry same request** to check for an existing save without creating a duplicate.
+
+Open **Inbox** to search, edit, mark done, reopen, archive or restore a capture. Search matches both the original wording and later edits. The initial view shows unprocessed captures. Use **Show** to find completed, archived, linked or promoted items.
+
+**Link** adds context to an existing objective. **Promote** asks you to choose a project, review the title and write an outcome criterion. It creates one objective with a draft criterion and a permanent link. Choose **Focus objective** to switch Work to it. Checking off a capture or promoting it earns no Build Credits.
 
 ## Work flow
 
@@ -122,14 +131,14 @@ Use **Export records** to save a complete portable JSON copy of committed work a
 
 **Import records** opens and validates a file, then displays local and incoming record counts. **Replace local records** is a separate confirmation: the incoming record set replaces the local set, including removal of records absent from the file. The app creates a synchronized `before-restore-<UUID>.json` backup first. If the backup or replacement fails, the existing workspace remains intact. Reimporting equivalent records is a no-op, preserving identities and revisions. Invalid JSON, duplicate identities, broken references, and unsupported schema versions are rejected before replacement.
 
-Restore backups are complete schema-version-5 JSON and can be selected through **Import records**. They include lifecycle/order, checkpoint/correction/replay history, frozen studies, and complete River Reach accounting and Chronicle. Legacy v1 cannot erase earned rewards; v1/v2 cannot erase studies; v1/v2/v3 cannot erase World; v1–v4 cannot erase changed daily organization or checkpoints. Database upgrades create verified `before-migration-<UUID>.sqlite3` snapshots; these SQLite files are not JSON imports.
+Pre-restore backups use complete v6 JSON. They include captures and command history, objective organization, checkpoints, frozen studies, River Reach accounting and the Chronicle. Older formats cannot erase history they cannot represent. In particular, v1–v5 cannot replace a workspace containing captures. Older database v6 daily snapshots remain readable as v5 JSON with the same protection. Database upgrades create verified `before-migration-<UUID>.sqlite3` snapshots. These SQLite files are separate from JSON imports.
 
 Automatic recovery creates at most one coherent snapshot after changed data on each local day of use. It retains the seven newest daily points plus one point in each of three newest represented months. Migration and pre-restore copies are never automatically pruned. The recovery panel shows the latest verified date and any nonblocking warning. A backup failure does not undo a successful save. **Preview recovery** uses the same explicit replacement confirmation; **Export recovery copy** writes the latest verified snapshot as portable JSON and also works from a storage-error screen. No database is automatically replaced. Backups contain entered work and evidence; keep them private. Save **Export records** to a user-chosen external/off-device location for protection against device loss: snapshots on the same device cannot provide that protection.
 
-Modern imports and saved workspaces are bounded to 12 MiB and 12,500 records across all histories, including organization and checkpoints. Legacy formats retain their 10-MiB/10,000-record limits; the modern headroom accommodates the added migration metadata. Field limits are listed in the [contract](contracts/README.md). Legacy [synthetic sample](contracts/fixtures/sample-v1.json) and [empty](contracts/fixtures/empty-v1.json) fixtures remain for compatibility testing. Confirmed modern replacement can intentionally replace complete history, with a recovery backup; it is not a merge.
+Modern imports and saved workspaces are bounded to 12 MiB and 12,500 records across all histories, including captures and receipts. Formats v1–v4 retain their 10-MiB/10,000-record limits; the modern headroom accommodates the added migration metadata. Field limits are listed in the [contract](contracts/README.md). Legacy [synthetic sample](contracts/fixtures/sample-v1.json) and [empty](contracts/fixtures/empty-v1.json) fixtures remain for compatibility testing. Confirmed modern replacement can intentionally replace complete history, with a recovery backup; it is not a merge.
 
 ## Repository safety and contribution scope
 
-Follow [AGENTS.md](AGENTS.md). Use synthetic records in fixtures and diagnostics. Keep personal work, credentials, database files, runtime backups, installer output, and private exports out of Git. The [CI setup](docs/implementation/CI_SETUP.md) defines read-only pull-request checks for the frontend and Windows Rust suites; installed Windows verification remains a separate local gate. There is no release automation, and local build commands do not push or publish anything. Product scope expansion beyond Stage 4.5 requires separate owner authorization.
+Follow [AGENTS.md](AGENTS.md). Use synthetic records in fixtures and diagnostics. Keep personal work, credentials, database files, runtime backups, installer output, and private exports out of Git. The [CI setup](docs/implementation/CI_SETUP.md) defines read-only pull-request checks for the frontend and Windows Rust suites; installed Windows verification remains a separate local gate. There is no release automation, and local build commands do not push or publish anything. Product scope expansion beyond Stage 4.6A requires separate owner authorization.
 
-Development stops at Stage 4.5. Restore remains replacement-only. Full erasure requires a separately reviewed namespace/tombstone policy; archiving hides work and factual correction preserves earlier accounts. Stage 5 and real E00/E01 enrollment by the implementation agent remain unauthorized. See the [release and recovery guidance](docs/implementation/RELEASE_AND_RECOVERY.md) before any normal-profile upgrade.
+Restore replaces the workspace. Archiving hides work and factual correction preserves earlier accounts. See the [release and recovery guidance](docs/implementation/RELEASE_AND_RECOVERY.md) before any normal-profile upgrade.

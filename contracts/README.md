@@ -1,8 +1,26 @@
 # Ascension record and command contract
 
-## Stage 4.5 extension
+## Stage 4.6A extension
 
-Current database schema is **6** and complete interchange is **5**. Immutable migrations 001–005 are followed by `006_daily.sql`, adding `objective_planning`, `work_checkpoints`, and `checkpoint_commands`. Modern envelopes require `daily` alongside all prior Work, `progress`, `study`, and `world` records. H1 remains `h1-ledger-64-v1`, issuance remains `bc-v1`, and River Reach remains `river-reach-v1`.
+Database **v7** adds `captures` and `capture_commands` in migration 007. Complete interchange **v6** adds required `inbox: { captures, commands }` in both the saved record set and the IPC workspace. Both arrays normalize by ascending UUID. Import previews add `captures` and `capture_commands`. Each capture and each receipt counts once against the shared 12,500 records and 12 MiB. Versions 1–4 keep their 10,000-record and 10-MiB limits. Version 5 keeps its modern limits. A v5 file at the byte ceiling can add the mandatory empty inbox using compact JSON if necessary.
+
+| Command | Input fields in addition to `expected_generation` | Result |
+| --- | --- | --- |
+| `create_capture` | `command_id`, `text` | `{ workspace, capture }` |
+| `update_capture` | `capture_id`, `change` | `{ workspace, capture }` |
+| `promote_capture` | `command_id`, `capture_id`, `project_id`, `title`, `criterion` | `{ workspace, capture }` |
+
+Each command uses one typed `input` argument. Captures have canonical UUID `id`, `created_at`, `updated_at`, positive `revision`, `original_text`, `text`, booleans `completed` and `archived`, and `create_command_id`. Required nullable keys are `linked_objective_id`, `promoted_objective_id` and `promotion_command_id`. Preserve exact input including outer spaces. Both text fields require 1–1,000 Unicode scalar values with non-whitespace content and no NUL, CR, LF, U+2028 or U+2029. Promotion uses existing title and criterion limits of 500 and 2,000.
+
+The change object has a `kind` and exactly one matching value. Use `edit` with `text`, `complete` with `completed`, `archive` with `archived`, or `link` with `objective_id` (explicit null unlinks). Changes require the current generation. No-ops preserve revision and generation. See [allowed transitions](../docs/specs/STAGE_4_6A.md). An update cannot change the original wording or a promotion destination.
+
+Receipts contain `id` (command UUID), `capture_id`, historical `expected_generation`, `input` and `digest`. The input has either `kind: create` and original text under `text`, or `kind: promote` with the original project, title and criterion plus the created `objective_id`. The lowercase SHA-256 digest covers compact Rust JSON of the tuple (id, capture_id, expected_generation, input) in declaration order. Exact replay returns the same identity with its current row and workspace, leaving the current generation intact. Changed payloads return `command_conflict`. A distinct promotion for an already promoted row fails.
+
+The importer validates the complete graph, original text, one-to-one receipts and existing objectives. v1–v5 must omit `inbox` and cannot replace any capture history. Old database v6 snapshots export as v5 for that reason. New snapshots and pre-restore copies preserve both inbox collections. A confirmed v6 replacement may remove absent records, after backing up displaced history.
+
+## Historical Stage 4.5 extension
+
+Stage 4.5 introduced database schema **6** and complete interchange **5**. Immutable migrations 001–005 are followed by `006_daily.sql`, adding `objective_planning`, `work_checkpoints`, and `checkpoint_commands`. Modern envelopes require `daily` alongside all prior Work, `progress`, `study`, and `world` records. H1 remains `h1-ledger-64-v1`, issuance remains `bc-v1`, and River Reach remains `river-reach-v1`.
 
 Existing primary storage receives read-only schema, SQLite quick-check, and foreign-key inspection before a read-write connection is opened; those checks repeat on the operating connection. An absent path can initialize a workspace, but an existing zero-byte or uninitialized primary is rejected. Recovery export reads validated snapshots independently of the primary. This preserves the tested damaged-main/WAL cases without turning backup availability into permission to restore automatically.
 
