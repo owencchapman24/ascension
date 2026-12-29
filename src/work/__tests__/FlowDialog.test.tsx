@@ -4,11 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../App";
 import * as api from "../../platform/client";
 import { id, progressWorkspace, timestamp } from "../../progress/__tests__/fixtures";
-import { opportunity } from "../../study/__tests__/fixtures";
+import { epoch, opportunity } from "../../study/__tests__/fixtures";
 
 vi.mock("../../platform/client", async (load) => ({
   ...await load<typeof api>(), loadWorkspace: vi.fn(), backupStatus: vi.fn(), changeFlow: vi.fn(),
   saveWork: vi.fn(), recordCheckpoint: vi.fn(), acceptProgress: vi.fn(), selectObjective: vi.fn(),
+  planOpportunity: vi.fn(), planOrdinaryOpportunity: vi.fn(),
 }));
 
 const metadata = { revision: 1, created_at: timestamp, updated_at: timestamp, objective_id: id(2) };
@@ -191,16 +192,41 @@ describe("Project flow", () => {
     expect(api.changeFlow).toHaveBeenCalledOnce();
   });
 
-  it("checks for a matching saved step after a lost reply and prevents a second save", async () => {
+  it.each(["queued", "current"])("checks for a matching %s step after a lost reply and prevents a second save", async (where) => {
     const user = await open();
     vi.mocked(api.changeFlow).mockRejectedValueOnce(new Error("Response lost"));
-    vi.mocked(api.loadWorkspace).mockResolvedValue({ ...withSteps(first), generation: id(500) });
+    const refreshed = where === "queued" ? withSteps(first) : {
+      ...withSteps({ ...current, id: first.id }),
+      actions: [{ ...base.actions[0], revision: 2, description: first.description, stop_condition: first.stop_condition }],
+    };
+    vi.mocked(api.loadWorkspace).mockResolvedValue({ ...refreshed, generation: id(500) });
     await user.click(control("Add step")); input("Action", first.description); input("Stop condition", first.stop_condition);
     await user.click(control("Save step")); await user.click(control("Refresh and keep draft"));
     expect(dialog().getByRole("status")).toHaveTextContent("matching entry");
     expect(control("Save step")).toBeDisabled();
     fireEvent.submit(control("Save step").closest("form")!);
     expect(api.changeFlow).toHaveBeenCalledOnce();
+  });
+
+  it.each(["ordinary", "advanced"])("keeps a draft for the old action out of a new %s opportunity", async (mode) => {
+    const start = { ...withSteps(first), study: { ...base.study, epochs: [epoch], opportunities: [{ ...opportunity, manifest_id: null }] } };
+    const user = await open(start);
+    await user.click(control("Close project flow"));
+    await user.click(screen.getByText("Work opportunities"));
+    await user.click(await screen.findByRole("button", { name: "Plan an opportunity" }));
+    if (mode === "advanced") await user.click(button("Advanced schedule and study options"));
+    const field = screen.getByLabelText(/What observable first action/);
+    fireEvent.change(field, { target: { value: "Mark the first position" } });
+    vi.mocked(api.loadWorkspace).mockResolvedValue({ ...start, generation: id(501),
+      flow: { steps: [{ ...current, id: first.id }], references: [] },
+      actions: [{ ...base.actions[0], revision: 2, description: first.description, stop_condition: first.stop_condition }] });
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(field).toHaveValue("Mark the first position");
+    const submit = button("Confirm opportunity");
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest("form")!);
+    expect(api.planOpportunity).not.toHaveBeenCalled();
+    expect(api.planOrdinaryOpportunity).not.toHaveBeenCalled();
   });
 
   it.each(["Work", "checkpoint"])("prevents an older %s draft overwriting a switched action on background refresh", async (kind) => {

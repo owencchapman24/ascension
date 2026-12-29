@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import * as api from "../platform/client";
+import { savedActionVersion } from "../work/flow";
 import { localDateTime, localTimezone, optionalText, StudyField, utcDateTime } from "./fields";
 
 export type StudyMutation = (task: () => Promise<api.Workspace>, message: string) => Promise<boolean>;
@@ -15,6 +16,8 @@ interface Props {
 
 export default function OpportunityEditor({ workspace, objective, epochs, manifests, busy, onMutation, onClose }: Props) {
   const action = workspace.actions.find((item) => item.objective_id === objective.id);
+  const [originalAction] = useState(() => savedActionVersion(workspace, objective.id));
+  const actionChanged = !action || savedActionVersion(workspace, objective.id) !== originalAction;
   const active = manifests.find((item) => item.status === "active");
   const [advanced, setAdvanced] = useState(false);
   const [draft, setDraft] = useState({ meaningful_start: action?.description ?? "", cue: localDateTime(new Date(Date.now() + 30 * 60_000)),
@@ -26,6 +29,7 @@ export default function OpportunityEditor({ workspace, objective, epochs, manife
   function invalid(message: string, field: string) { setError(message); document.getElementById(field)?.focus(); }
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (busy || actionChanged) return;
     const cue_at = utcDateTime(draft.cue);
     if (!draft.meaningful_start.trim()) return invalid("Describe observable work that will count as a meaningful start.", "opportunity-start");
     if (!cue_at || Date.parse(cue_at) <= Date.now()) return invalid("Choose a future work time so this opportunity is declared prospectively.", "opportunity-cue");
@@ -52,6 +56,7 @@ export default function OpportunityEditor({ workspace, objective, epochs, manife
     <h3>Plan a work opportunity</h3><p className="draft-label">Unsaved draft</p>
     <p><strong>{objective.title}</strong></p>
     <p className="preserve-text">Saved action: {action?.description}</p>
+    {actionChanged && <p role="alert" className="field-error">The current action changed while you were planning. Copy any text you need, then discard this draft and start again for the saved action.</p>}
     <p className="muted">A realistic occasion for work. Rest is always allowed; no daily opportunity is required.</p>
     {error && <p role="alert" className="field-error">{error}</p>}
     <StudyField id="opportunity-start" label="What observable first action will count as a meaningful start?" hint="Confirm task-relevant human work. Opening Ascension, clicking a timer, or writing a plan does not count by itself.">
@@ -77,6 +82,6 @@ export default function OpportunityEditor({ workspace, objective, epochs, manife
       <StudyField id="opportunity-context" label="Energy or support context (optional)" hint="A personal note, not a clinical measure. Low motivation does not automatically make an opportunity ineligible."><input id="opportunity-context" maxLength={2000} value={draft.context} onChange={(event) => setDraft({ ...draft, context: event.target.value })} /></StudyField>
     </details></>}
     <button type="button" className="text-button small" onClick={() => { setAdvanced(!advanced); queueMicrotask(() => document.getElementById("opportunity-start")?.focus()); }}>{advanced ? "Use ordinary planning" : "Advanced schedule and study options"}</button>
-    <div className="button-row"><button type="submit" disabled={busy}>Confirm opportunity</button><button type="button" className="secondary" disabled={busy} onClick={onClose}>Discard opportunity draft</button></div>
+    <div className="button-row"><button type="submit" disabled={busy || actionChanged}>Confirm opportunity</button><button type="button" className="secondary" disabled={busy} onClick={onClose}>Discard opportunity draft</button></div>
   </form>;
 }

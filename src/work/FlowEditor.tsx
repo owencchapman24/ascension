@@ -137,9 +137,16 @@ export default function FlowEditor({ draft, objective, launcher, workspace, busy
   </Modal>;
 
   const current = projectFlow(workspace, id);
+  function matchesNewStep() {
+    const known = new Set(source.queue.map((step) => step.id));
+    if (source.current) known.add(source.current.id);
+    // Another window may have made the new step current before the refresh.
+    return current.queue.some((row) => !known.has(row.id) && row.description === fields.description && row.stop_condition === fields.stop)
+      || (current.current && !known.has(current.current.id) && current.action?.description === fields.description
+        && current.action.stop_condition === fields.stop);
+  }
   const duplicate = notice && (
-    draft.kind === "step" && !draft.step && current.queue.some((row) => row.description === fields.description
-      && row.stop_condition === fields.stop && !source.queue.some((old) => old.id === row.id))
+    draft.kind === "step" && !draft.step && matchesNewStep()
     || draft.kind === "reference" && !draft.item && current.references.some((row) => row.label === fields.label
       && row.location === fields.location && !source.references.some((old) => old.id === row.id)));
   const confirming = draft.kind === "switch" || draft.kind === "remove";
