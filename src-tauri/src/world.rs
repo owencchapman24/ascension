@@ -1242,6 +1242,9 @@ pub(crate) fn validate(state: &WorldState, records: &RecordSet) -> Result<(), Co
         ids!(&daily.checkpoints);
         ids!(&daily.commands);
     }
+    if let Some(steward) = records.identity.as_ref().and_then(|s| s.steward.as_ref()) {
+        external.insert(steward.id.as_str());
+    }
     let mut owned = HashSet::new();
     for command in &state.commands {
         let mut created = vec![command.id.clone()];

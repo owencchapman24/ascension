@@ -300,6 +300,46 @@ fn reserve_partial_cancel_repeat_and_replace_conserve_bank() {
 }
 
 #[test]
+fn steward_cannot_reuse_a_canceled_blueprint_id_on_import() {
+    use crate::identity::{Crest, Emblem, Palette, SaveStewardInput};
+
+    let mut f = Fixture::new();
+    let queued = f.run(WorldOperation::Queue {
+        building_type: BuildingType::SurveyLodge,
+        parcels: vec![Site::A1],
+        reserve_available: false,
+    });
+    f.run(WorldOperation::CancelQueue);
+    let saved = f
+        .service
+        .save_steward(SaveStewardInput {
+            expected_generation: f.ws().generation,
+            name: "Rowan".into(),
+            title: String::new(),
+            emblem: Emblem::Heron,
+            crest: Crest::Star,
+            palette: Palette::Tide,
+        })
+        .unwrap();
+    assert!(saved.world.chapter.as_ref().unwrap().queue.is_none());
+    let mut incoming = RecordSet::from(&saved);
+    incoming
+        .identity
+        .as_mut()
+        .unwrap()
+        .steward
+        .as_mut()
+        .unwrap()
+        .id = queued.blueprint_id.unwrap();
+    let preview = f.service.preview_import(
+        &encoded_records(&incoming).unwrap(),
+        "synthetic.json".into(),
+    );
+    assert_eq!(preview.unwrap_err().code, "invalid_import");
+    assert_eq!(f.ws(), saved);
+}
+
+#[test]
 fn invalid_replacement_rolls_back_original_reservation_and_queue() {
     let mut f = Fixture::new();
     f.earn(4);
