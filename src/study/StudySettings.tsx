@@ -13,51 +13,104 @@ export const E01_ACKNOWLEDGEMENTS = [
   ["voluntary_stop", "I am the owner and explicitly authorize activation when I press Activate E01. I can pause or leave at any time, without losing work or fictional progress."],
 ] as const;
 
-type ManifestSummary = api.StudyManifest;
-interface Props { workspace: api.Workspace; epochs: { id: string; label: string; effective_from: string }[]; manifests: ManifestSummary[]; busy: boolean; onMutation: StudyMutation; onDirtyChange: (dirty: boolean) => void }
-export default function StudySettings({ workspace, epochs, manifests, busy, onMutation, onDirtyChange }: Props) {
+interface Props {
+  workspace: api.Workspace;
+  stale: boolean;
+  layoutDirty?: boolean;
+  busy: boolean;
+  onMutation: StudyMutation;
+  onDirtyChange: (dirty: boolean) => void;
+}
+
+type Draft = { kind: "schedule" } | { kind: "configuration" } | { kind: "lifecycle"; id: string };
+
+function canActivate(manifest: api.StudyManifest) {
+  return manifest.status === "ready" || manifest.status === "paused" || (manifest.phase === "e00" && manifest.status === "configured");
+}
+
+export default function StudySettings({ workspace, stale, layoutDirty, busy, onMutation, onDirtyChange }: Props) {
+  const { epochs, manifests } = workspace.study;
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [epochLabel, setEpochLabel] = useState("");
-  const [epochDate, setEpochDate] = useState(localDateTime());
-  const [selectedEpoch, setSelectedEpoch] = useState(epochs[epochs.length - 1]?.id ?? "");
+  const [initialDate] = useState(() => localDateTime());
+  const [epochDate, setEpochDate] = useState(initialDate);
+  const [selectedEpoch, setSelectedEpoch] = useState("");
   const [phase, setPhase] = useState<api.StudyPhase>("e00");
   const [reason, setReason] = useState("");
   const [checks, setChecks] = useState<string[]>([]);
   const [error, setError] = useState("");
-  const [editingManifest, setEditingManifest] = useState<string | null>(null);
-  useEffect(() => { onDirtyChange(!!epochLabel || editingManifest !== null); }, [epochLabel, editingManifest, onDirtyChange]);
-  const change = () => onDirtyChange(true);
+  const scheduling = draft?.kind === "schedule";
+  const configuring = draft?.kind === "configuration";
+  const editingManifest = draft?.kind === "lifecycle" ? draft.id : null;
+  const scheduleBlocked = busy || (!!draft && !scheduling);
+  const configurationBlocked = busy || (!!draft && !configuring);
+  const locked = busy || stale;
+  const epochId = selectedEpoch || epochs[epochs.length - 1]?.id || "";
+
+  useEffect(() => { onDirtyChange(!!draft); }, [draft, onDirtyChange]);
+  useEffect(() => { if (editingManifest) document.getElementById("study-decision")?.focus(); }, [editingManifest]);
+
+  function finish() {
+    setDraft(null);
+    setError("");
+    setReason("");
+    setChecks([]);
+  }
+
+  function discardSchedule() {
+    setEpochLabel(""); setEpochDate(initialDate);
+    finish();
+    document.getElementById("epoch-label")?.focus();
+  }
+
+  async function configure() {
+    if (configurationBlocked || stale || !epochId) return;
+    const saved = await onMutation(() => api.configureStudy({ expected_generation: workspace.generation, phase, epoch_id: epochId }),
+      `${phase.toUpperCase()} configured. It has not been activated.`);
+    if (saved) finish();
+  }
   async function addEpoch(event: FormEvent) {
     event.preventDefault();
+    if (scheduleBlocked || stale) return;
     const effective_from = utcDateTime(epochDate);
     if (!epochLabel.trim() || !effective_from) { setError("Give the schedule epoch a label and effective date."); document.getElementById("epoch-label")?.focus(); return; }
     const saved = await onMutation(() => api.createScheduleEpoch({ expected_generation: workspace.generation, label: epochLabel, effective_from, timezone: localTimezone() }), "Schedule epoch saved. Existing opportunity histories retain their original epoch.");
-    if (saved) { setEpochLabel(""); setError(""); onDirtyChange(false); }
+    if (saved) { setEpochLabel(""); finish(); }
   }
-  async function transition(manifest: ManifestSummary, status: api.TransitionStudyInput["status"]) {
+  async function transition(manifest: api.StudyManifest, status: api.TransitionStudyInput["status"]) {
+    if (locked || editingManifest !== manifest.id || (layoutDirty && status === "active")) return;
     const requiresAcknowledgements = manifest.phase === "e01" && (status === "ready" || status === "active");
     if (requiresAcknowledgements && (checks.length !== E01_ACKNOWLEDGEMENTS.length || !reason.trim())) { setError("Review every acknowledgement and record the E00 feasibility assessment before continuing."); return; }
     if (!reason.trim() && status !== "active") { setError("Record the reason or assessment for this lifecycle decision."); document.getElementById("study-decision")?.focus(); return; }
     const saved = await onMutation(() => api.transitionStudy({ expected_generation: workspace.generation, manifest_id: manifest.id, status,
       reason: reason || "Explicitly beginning E00 feasibility logging.", acknowledgements: requiresAcknowledgements ? checks : [],
     }), `${manifest.phase.toUpperCase()} is now ${status}. Prior observations and assignments are retained.`);
-    if (saved) { setReason(""); setChecks([]); setEditingManifest(null); setError(""); onDirtyChange(false); }
+    if (saved) finish();
   }
   return <details className="study-settings"><summary>Schedules and optional studies</summary>
     <p>No study starts automatically. Ordinary opportunity logging works without enrollment. E00 assesses logging feasibility; it does not test whether Ascension improves productivity.</p>
     {error && <p role="alert" className="field-error">{error}</p>}
-    <form className="study-editor" onSubmit={(event) => void addEpoch(event)}>
+    <form className="study-editor" data-active-draft={scheduling || undefined} onSubmit={(event) => void addEpoch(event)}>
       <h3>Declare a schedule epoch</h3><p className="muted">Use a short, nonconfidential label for comparable routines. A material change during E01 pauses new assignment; prior assignments stay in history.</p>
-      <div className="study-grid"><StudyField id="epoch-label" label="Schedule label"><input id="epoch-label" maxLength={120} value={epochLabel} onChange={(event) => { setEpochLabel(event.target.value); change(); }} placeholder="Ordinary routine" /></StudyField>
-      <StudyField id="epoch-date" label="Effective from (local time)"><input id="epoch-date" type="datetime-local" value={epochDate} onChange={(event) => { setEpochDate(event.target.value); change(); }} /></StudyField></div>
-      <button type="submit" className="secondary" disabled={busy || !epochLabel.trim()}>Save schedule epoch</button>
+      <div className="study-grid"><StudyField id="epoch-label" label="Schedule label"><input id="epoch-label" disabled={scheduleBlocked} maxLength={120} value={epochLabel} onChange={(event) => { setEpochLabel(event.target.value); if (!draft) setDraft({ kind: "schedule" }); }} placeholder="Ordinary routine" /></StudyField>
+      <StudyField id="epoch-date" label="Effective from (local time)"><input id="epoch-date" disabled={scheduleBlocked} type="datetime-local" value={epochDate} onChange={(event) => { setEpochDate(event.target.value); if (!draft) setDraft({ kind: "schedule" }); }} /></StudyField></div>
+      <div className="button-row">
+        <button type="submit" className="secondary" disabled={locked || !scheduling || !epochLabel.trim()}>Save schedule epoch</button>
+        {scheduling && <button type="button" className="secondary" disabled={busy} onClick={discardSchedule}>Discard schedule draft</button>}
+      </div>
     </form>
-    {epochs.length > 0 && <section className="study-editor"><h3>Configure optional logging</h3>
-      <div className="study-grid"><StudyField id="configure-epoch" label="Study schedule epoch"><select id="configure-epoch" value={selectedEpoch || epochs[epochs.length - 1].id} onChange={(event) => setSelectedEpoch(event.target.value)}>{epochs.map((epoch) => <option key={epoch.id} value={epoch.id}>{epoch.label}</option>)}</select></StudyField>
-      <StudyField id="configure-phase" label="Phase"><select id="configure-phase" value={phase} onChange={(event) => setPhase(event.target.value as api.StudyPhase)}><option value="e00">E00 — feasibility logging</option><option value="e01">E01 — construction comparison readiness</option></select></StudyField></div>
+    {epochs.length > 0 && <section className="study-editor" data-active-draft={configuring || undefined}><h3>Configure optional logging</h3>
+      <div className="study-grid"><StudyField id="configure-epoch" label="Study schedule epoch"><select id="configure-epoch" disabled={configurationBlocked} value={epochId} onChange={(event) => { setSelectedEpoch(event.target.value); setDraft({ kind: "configuration" }); }}>{epochs.map((epoch) => <option key={epoch.id} value={epoch.id}>{epoch.label}</option>)}</select></StudyField>
+      <StudyField id="configure-phase" label="Phase"><select id="configure-phase" disabled={configurationBlocked} value={phase} onChange={(event) => { setPhase(event.target.value as api.StudyPhase); setDraft({ kind: "configuration" }); }}><option value="e00">E00 — feasibility logging</option><option value="e01">E01 — construction comparison readiness</option></select></StudyField></div>
       <p className="muted">E00 planning range: 5–10 ordinary workdays, with no compulsory quota. E01 configuration freezes a reproducible sequence; configuration does not activate it.</p>
-      <button type="button" className="secondary" disabled={busy} onClick={() => void onMutation(() => api.configureStudy({ expected_generation: workspace.generation, phase, epoch_id: selectedEpoch || epochs[epochs.length - 1].id }), `${phase.toUpperCase()} configured. It has not been activated.`)}>Configure {phase.toUpperCase()}</button>
+      <div className="button-row">
+        <button type="button" className="secondary" disabled={configurationBlocked || stale} onClick={() => void configure()}>Configure {phase.toUpperCase()}</button>
+        {configuring && <button type="button" className="secondary" disabled={busy} onClick={() => {
+          setSelectedEpoch(""); setPhase("e00"); finish(); document.getElementById("configure-epoch")?.focus();
+        }}>Discard configuration draft</button>}
+      </div>
     </section>}
-    {manifests.map((manifest) => <section key={manifest.id} data-study-manifest-id={manifest.id} className="study-editor"><div className="section-heading"><h3>{manifest.phase.toUpperCase()} · {manifest.status}</h3><span className="muted">{epochs.find((epoch) => epoch.id === manifest.epoch_id)?.label}</span></div>
+    {manifests.map((manifest) => <section key={manifest.id} data-study-manifest-id={manifest.id} data-active-draft={editingManifest === manifest.id || undefined} className="study-editor"><div className="section-heading"><h3>{manifest.phase.toUpperCase()} · {manifest.status}</h3><span className="muted">{epochs.find((epoch) => epoch.id === manifest.epoch_id)?.label}</span></div>
       {manifest.phase === "e01" && <p>Future allocations are hidden. E01 needs actual E00 assessment and separate explicit owner authorization. Engineering tests do not establish human feasibility.</p>}
       <details><summary>Frozen protocol and decision history</summary>
         <p>Protocol {manifest.protocol_version} · algorithm {manifest.algorithm} · block size {manifest.block_size} · {manifest.window_seconds}-second observation window.</p>
@@ -66,17 +119,18 @@ export default function StudySettings({ workspace, epochs, manifests, busy, onMu
         <p className="muted">The complete reproducible seed and allocation are preserved in export. Future conditions remain hidden here. There is no background cue delivery when Ascension is closed.</p>
         {workspace.study.protocol_events.filter((item) => item.manifest_id === manifest.id).sort((a, b) => a.sequence - b.sequence).map((item) => <p key={item.id}>{item.sequence}. {item.status}: {item.reason}</p>)}
       </details>
-      {!(["completed", "abandoned"] as api.StudyStatus[]).includes(manifest.status) && editingManifest !== manifest.id && <button type="button" className="secondary" disabled={busy} onClick={() => { setEditingManifest(manifest.id); setReason(""); setChecks([]); change(); }}>Review {manifest.phase.toUpperCase()} lifecycle</button>}
+      {!(["completed", "abandoned"] as api.StudyStatus[]).includes(manifest.status) && editingManifest !== manifest.id && <button type="button" className="secondary" disabled={locked || !!draft} onClick={() => setDraft({ kind: "lifecycle", id: manifest.id })}>Review {manifest.phase.toUpperCase()} lifecycle</button>}
       {editingManifest === manifest.id && <>
-        <StudyField id="study-decision" label={manifest.phase === "e01" ? "E00 feasibility assessment and protocol decision" : "Feasibility assessment or decision (optional when beginning)"}><textarea id="study-decision" rows={3} maxLength={2000} value={reason} onChange={(event) => { setReason(event.target.value); change(); }} /></StudyField>
-        {manifest.phase === "e01" && ["configured", "ready", "paused"].includes(manifest.status) && <fieldset className="e01-acknowledgements"><legend>Owner review before readiness or activation</legend>{E01_ACKNOWLEDGEMENTS.map(([key, label]) => <label className="check-label" key={key}><input type="checkbox" checked={checks.includes(key)} onChange={(event) => { setChecks(event.target.checked ? [...checks, key] : checks.filter((item) => item !== key)); change(); }} />{label}</label>)}</fieldset>}
+        <StudyField id="study-decision" label={manifest.phase === "e01" ? "E00 feasibility assessment and protocol decision" : "Feasibility assessment or decision (optional when beginning)"}><textarea id="study-decision" rows={3} maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} /></StudyField>
+        {manifest.phase === "e01" && ["configured", "ready", "paused"].includes(manifest.status) && <fieldset className="e01-acknowledgements"><legend>Owner review before readiness or activation</legend>{E01_ACKNOWLEDGEMENTS.map(([key, label]) => <label className="check-label" key={key}><input type="checkbox" checked={checks.includes(key)} onChange={(event) => setChecks(event.target.checked ? [...checks, key] : checks.filter((item) => item !== key))} />{label}</label>)}</fieldset>}
+        {layoutDirty && canActivate(manifest) && <p className="field-error" id="study-layout-warning">Save or discard your layout in World before starting or resuming this study.</p>}
         <div className="button-row">
-          {manifest.phase === "e01" && manifest.status === "configured" && <button type="button" disabled={busy || checks.length !== 7 || !reason.trim()} onClick={() => void transition(manifest, "ready")}>Confirm E01 readiness</button>}
-          {(manifest.phase === "e00" && ["configured", "ready", "paused"].includes(manifest.status) || manifest.phase === "e01" && ["ready", "paused"].includes(manifest.status)) && <button type="button" disabled={busy || (manifest.phase === "e01" && (checks.length !== 7 || !reason.trim()))} onClick={() => void transition(manifest, "active")}>{manifest.phase === "e01" ? "Activate E01 with owner approval" : "Begin E00 feasibility logging"}</button>}
-          {manifest.status === "active" && <button type="button" className="secondary" disabled={busy} onClick={() => void transition(manifest, "paused")}>Pause new assignment</button>}
-          {["active", "paused"].includes(manifest.status) && <button type="button" className="secondary" disabled={busy} onClick={() => void transition(manifest, "completed")}>Complete this phase</button>}
-          <button type="button" className="secondary" disabled={busy} onClick={() => void transition(manifest, "abandoned")}>Leave this study</button>
-          <button type="button" className="secondary" onClick={() => { setEditingManifest(null); setReason(""); setChecks([]); onDirtyChange(false); }}>Discard lifecycle draft</button>
+          {manifest.phase === "e01" && manifest.status === "configured" && <button type="button" disabled={locked || checks.length !== E01_ACKNOWLEDGEMENTS.length || !reason.trim()} onClick={() => void transition(manifest, "ready")}>Confirm E01 readiness</button>}
+          {canActivate(manifest) && <button type="button" aria-describedby={layoutDirty ? "study-layout-warning" : undefined} disabled={locked || layoutDirty || (manifest.phase === "e01" && (checks.length !== E01_ACKNOWLEDGEMENTS.length || !reason.trim()))} onClick={() => void transition(manifest, "active")}>{manifest.phase === "e01" ? "Activate E01 with owner approval" : "Begin E00 feasibility logging"}</button>}
+          {manifest.status === "active" && <button type="button" className="secondary" disabled={locked} onClick={() => void transition(manifest, "paused")}>Pause new assignment</button>}
+          {["active", "paused"].includes(manifest.status) && <button type="button" className="secondary" disabled={locked} onClick={() => void transition(manifest, "completed")}>Complete this phase</button>}
+          <button type="button" className="secondary" disabled={locked} onClick={() => void transition(manifest, "abandoned")}>Leave this study</button>
+          <button type="button" className="secondary" disabled={busy} onClick={finish}>Discard lifecycle draft</button>
         </div>
       </>}
     </section>)}

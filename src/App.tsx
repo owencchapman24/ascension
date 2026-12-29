@@ -13,15 +13,16 @@ import FlowDialog, { StepStatus } from "./work/FlowDialog";
 import ContextDialog from "./work/ContextDialog";
 import RoutineDialog from "./work/RoutineDialog";
 import { savedWorkVersion } from "./work/flow";
+import { focusDraft, focused, usePanelDraft, useUnloadWarning } from "./work/drafts";
 import "./App.css";
 
 const RiverReach = lazy(() => import("./world/RiverReach"));
 
 type Editor =
-  | { kind: "project"; id: string | null; title: string }
-  | { kind: "objective"; id: string | null; project_id: string; title: string; criterion: string }
+  | { kind: "project"; id: string | null; title: string; original?: Project }
+  | { kind: "objective"; id: string | null; project_id: string; title: string; criterion: string; original?: Objective; locked: boolean }
   | { kind: "work"; objective_id: string; description: string; stop_condition: string; note: string; savedVersion: string };
-type Guard = { action: () => void; description: string; onKeep?: () => void };
+type Guard = { drafts: string[]; action: () => void; description: string; onKeep?: () => void };
 type ValidationError = { message: string; field: string };
 
 function TextField({ id, label, value, limit, error, multiline = false, optional = false, onChange }: {
@@ -60,6 +61,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
+  const reads = useRef(0);
   const [error, setError] = useState<CommandError | null>(null);
   const [loadError, setLoadError] = useState<CommandError | null>(null);
   const visibleError = error ?? loadError;
@@ -69,8 +71,8 @@ function App() {
   const [baseline, setBaseline] = useState("");
   const [guard, setGuard] = useState<Guard | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
-  const [progressDirty, setProgressDirty] = useState(false);
-  const [studyDirty, setStudyDirty] = useState(false);
+  const { dirty: progressDirty, onDirtyChange: setProgressDirty, stale: staleProgress } = usePanelDraft(workspace, "progress");
+  const { dirty: studyDirty, onDirtyChange: setStudyDirty, stale: staleStudy } = usePanelDraft(workspace, "study");
   const [dailyDirty, setDailyDirty] = useState(false);
   const [dailyContext, setDailyContext] = useState<Objective | null>(null);
   const [worldDirty, setWorldDirty] = useState(false);
@@ -91,7 +93,9 @@ function App() {
   const previousEditorKey = useRef("");
   const editorKey = editor ? `${editor.kind}:${"id" in editor ? editor.id : editor.objective_id}` : "";
   const dirty = editor !== null && JSON.stringify(editor) !== baseline;
-  const selected = workspace?.objectives.find((item) => item.id === workspace.selected_objective_id);
+  const selected = workspace ? focused(workspace) : undefined;
+  const progressObjective = staleProgress ? focused(staleProgress) : selected;
+  const studyObjective = staleStudy ? focused(staleStudy) : selected;
   // This is temporary editor context, never persisted focus. An authoritative
   // refresh may move or remove focus while the original draft still needs care.
   const dailyObjective = dailyContext
@@ -107,12 +111,31 @@ function App() {
   const referenceCount = workspace?.flow.references.filter((item) => item.objective_id === selected?.id).length;
   const changedWork = editor?.kind === "work" && workspace && (!workspace.objectives.some((item) => item.id === editor.objective_id)
     || savedWorkVersion(workspace, editor.objective_id) !== editor.savedVersion);
+  const changedProject = editor?.kind === "project" && editor.original
+    && JSON.stringify(workspace?.projects.find(row => row.id === editor.id)) !== JSON.stringify(editor.original);
+  const changedObjective = editor?.kind === "objective" && (
+    !workspace?.projects.some(row => row.id === editor.project_id)
+    || (editor.original && (JSON.stringify(workspace.objectives.find(row => row.id === editor.id)) !== JSON.stringify(editor.original)
+      || workspace.progress.criteria.some(row => row.parent_id === editor.id && row.state === "locked") !== editor.locked)));
+  const changedEditor = changedWork || changedProject || changedObjective;
   const note = workspace?.notes.find((item) => item.objective_id === selected?.id);
   const lastCheckpoint = workspace?.daily.checkpoints.filter((item) => item.objective_id === selected?.id).slice(-1)[0];
   const lastConfirmed = [action?.updated_at, note?.updated_at, lastCheckpoint?.recorded_at].filter((value): value is string => !!value).sort().reverse()[0];
   const activeStudy = workspace?.study.manifests.find((item) => item.status === "active");
   const canOpenTools = !!workspace && view === "work" && !inbox && !flow && !contextLauncher && !routineLauncher && !editor && !guard && !preview
     && !busy && !worldBusy && !worldModal && !identityModal && !dailyDirty && !progressDirty && !studyDirty;
+
+  const workDraft = editor ? (editor.kind === "work" ? "Next action and note" : editor.kind === "project" ? "Project" : "Objective")
+    : dailyDirty ? "Daily work" : progressDirty ? "Evidence review" : studyDirty ? "Opportunity or study" : null;
+  const workDirty = dirty || dailyDirty || progressDirty || studyDirty;
+  useUnloadWarning(workDirty || worldDirty);
+  const [resume, setResume] = useState<"work" | "world" | null>(null);
+  useEffect(() => {
+    if (resume && !busy && !worldBusy) {
+      if (resume === view && !guard && !preview && !identityModal) focusDraft(resume);
+      setResume(null);
+    }
+  }, [resume, view, guard, preview, busy, worldBusy, identityModal]);
 
   function openWorld() {
     setView("world");
@@ -139,6 +162,7 @@ function App() {
   }, [canOpenTools]);
 
   function adopt(next: Workspace, preferredProject?: string) {
+    reads.current++;
     setWorkspace(next);
     setLoadError(null);
     setProjectId((previous) => next.objectives.find((item) => item.id === next.selected_objective_id)?.project_id
@@ -160,7 +184,10 @@ function App() {
     const refresh = () => {
       if (document.visibilityState === "hidden") return;
       if (lock.current) { timer = window.setTimeout(refresh, 250); return; }
-      void api.loadWorkspace().then((value) => { if (!cancelled) adopt(value); }).catch((cause: unknown) => { if (!cancelled) setError(api.normalizeError(cause)); });
+      const sequence = ++reads.current;
+      const current = () => !cancelled && reads.current === sequence && !lock.current;
+      void api.loadWorkspace().then(value => { if (current()) adopt(value); })
+        .catch((cause: unknown) => { if (current()) setError(api.normalizeError(cause)); });
     };
     timer = next ? window.setTimeout(refresh, Math.min(next - Date.now() + 100, 2_147_483_647)) : undefined;
     const visible = () => { if (document.visibilityState === "visible") refresh(); };
@@ -182,6 +209,7 @@ function App() {
 
   async function perform(task: () => Promise<void>, report: (error: CommandError) => void = setError) {
     if (lock.current) return false;
+    reads.current++;
     lock.current = true; setBusy(true); setError(null); setNotice("");
     try { await task(); return true; } catch (cause: unknown) { report(api.normalizeError(cause)); return false; }
     finally { lock.current = false; setBusy(false); }
@@ -190,11 +218,14 @@ function App() {
   function resetProgressDraft() { setProgressEpoch((value) => value + 1); setProgressDirty(false); setStudyDirty(false); setDailyDirty(false); setDailyContext(null); }
   function resetWorldDraft() { setWorldEpoch((value) => value + 1); setWorldDirty(false); }
   function protectedAction(description: string, task: () => void, onKeep?: () => void, includesWorld = false) {
-    if (dirty || dailyDirty || progressDirty || studyDirty || includesWorld && worldDirty) setGuard({ description, action: task, onKeep });
+    const drafts: string[] = [];
+    if (workDirty && workDraft) drafts.push(workDraft);
+    if (includesWorld && worldDirty) drafts.push("River Reach layout");
+    if (drafts.length) setGuard({ drafts, description, action: task, onKeep });
     else task();
   }
   function openEditor(next: Editor) {
-    protectedAction("Opening another editor will discard this unsaved draft.", () => {
+    protectedAction("Opening another editor", () => {
       resetProgressDraft();
       setEditor(next); setBaseline(JSON.stringify(next)); setError(null); setValidationError(null); setNotice("");
     });
@@ -204,21 +235,22 @@ function App() {
     setValidationError(null);
   }
   function fieldError(id: string) { return validationError?.field === id ? validationError.message : undefined; }
-  function editProject(item?: Project) { openEditor({ kind: "project", id: item?.id ?? null, title: item?.title ?? "" }); }
-  function editObjective(item?: Objective) { openEditor({ kind: "objective", id: item?.id ?? null, project_id: item?.project_id ?? projectId, title: item?.title ?? "", criterion: item?.criterion ?? "" }); }
+  function editProject(item?: Project) { openEditor({ kind: "project", original: item, id: item?.id ?? null, title: item?.title ?? "" }); }
+  function editObjective(item?: Objective) { openEditor({ kind: "objective", original: item,
+    locked: !!item && !!workspace?.progress.criteria.some(row => row.parent_id === item.id && row.state === "locked"), id: item?.id ?? null, project_id: item?.project_id ?? projectId, title: item?.title ?? "", criterion: item?.criterion ?? "" }); }
   function editWork() {
     if (!selected || !workspace) return;
     openEditor({ kind: "work", objective_id: selected.id, description: action?.description ?? "", stop_condition: action?.stop_condition ?? "", note: note?.text ?? "",
       savedVersion: savedWorkVersion(workspace, selected.id) });
   }
   function reload() {
-    protectedAction("Reloading saved records will discard this unsaved draft.", () => void perform(async () => {
+    protectedAction("Reloading saved records", () => void perform(async () => {
       const next = await api.loadWorkspace(); adopt(next); resetProgressDraft(); resetWorldDraft(); setEditor(null); setPreview(null); setNotice("Saved records reloaded.");
     }), undefined, true);
   }
   function changeSelection(id: string | null, preferredProject?: string) {
     if (!workspace) return;
-    protectedAction("Switching objectives will discard this unsaved draft.", () => void perform(async () => {
+    protectedAction("Switching objectives", () => void perform(async () => {
       adopt(await api.selectObjective({ expected_generation: workspace.generation, id }), preferredProject);
       resetProgressDraft();
       setEditor(null);
@@ -227,7 +259,7 @@ function App() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!workspace || !editor || lock.current || changedWork) return;
+    if (!workspace || !editor || lock.current || changedEditor) return;
     setValidationError(null);
     setError(null);
     const invalid = validateEditor(editor);
@@ -249,7 +281,7 @@ function App() {
 
   function restore() {
     if (!preview) return;
-    protectedAction("Replacing local records will discard this unsaved draft.", () => void perform(async () => {
+    protectedAction("Replacing local records", () => void perform(async () => {
       const result = await api.restoreImport({ token: preview.token, expected_generation: preview.generation });
       adopt(result.workspace); resetProgressDraft(); resetWorldDraft(); setEditor(null); setPreview(null);
       setNotice(result.unchanged ? "This export already matches your saved records. No changes were needed." : result.backup_created ? "Records restored. A backup of the previous local records was created on this device." : "Records restored on this device.");
@@ -259,7 +291,12 @@ function App() {
   const errorNotice = visibleError && (
     <div className="error-banner" ref={errorNoticeRef}>
       <p role="alert">{visibleError.message}</p>
-      {visibleError.code === "conflict" && <p>Your saved records changed. Reload to review them before trying again.</p>}
+      {visibleError.code === "conflict" && <p>Your saved records changed. Review the latest version before trying again.</p>}
+      {editor && (editor.kind === "work" || editor.id) && !changedEditor && (visibleError.code === "conflict" || visibleError.code === "connection_error") &&
+        <button type="button" className="secondary" disabled={busy || !!guard} onClick={() => void perform(async () => {
+          adopt(await api.loadWorkspace());
+          setResume("work");
+        })}>Check saved version</button>}
       <button type="button" className="secondary" disabled={busy || !!guard} onClick={reload}>
         {workspace ? "Reload saved records" : "Retry connection"}
       </button>
@@ -286,6 +323,18 @@ function App() {
             title="Ctrl+Shift+Space" onClick={(event) => openInbox(true, event.currentTarget)}>Quick capture</button>
         </div>}
       </nav>}
+      {(workDraft || (worldDirty && !activeStudy)) && <aside className="draft-bar" aria-label="Open drafts">
+        <div>
+          <strong>{workDraft && worldDirty && !activeStudy ? "Two open drafts" : "Open draft"}</strong>
+          <span>{[workDraft, worldDirty && !activeStudy && "River Reach layout"].filter(Boolean).join(" · ")}</span>
+        </div>
+        <div className="button-row">
+          {workDraft && <button type="button" className="small secondary" disabled={busy || worldBusy || worldModal || !!guard || !!preview}
+            onClick={() => { setView("work"); setResume("work"); }}>Resume Work draft</button>}
+          {worldDirty && !activeStudy && <button type="button" className="small secondary" disabled={busy || worldBusy || worldModal || !!guard || !!preview}
+            onClick={() => { openWorld(); setResume("world"); }}>Resume layout draft</button>}
+        </div>
+      </aside>}
       {loading && <p role="status">Opening your saved workspace...</p>}
       {!editor && !preview && errorNotice}
       {notice && <p role="status" className="notice">{notice}</p>}
@@ -394,10 +443,17 @@ function App() {
             </div>
           </section>
           <fieldset className="optional-controls" disabled={!!editor || dailyDirty || progressDirty || studyDirty}><legend className="visually-hidden">Objective organization controls</legend><ObjectiveManager workspace={workspace} busy={busy} onSelect={changeSelection} onMutation={(task, message) => perform(async () => { adopt(await task()); setNotice(message); })} /></fieldset>
-          {selected && !editor && <fieldset className="optional-controls" disabled={studyDirty || dailyDirty}><legend className="visually-hidden">Progress and evidence controls</legend><ProgressPanel key={`${selected.id}:${progressEpoch}`} workspace={workspace} objective={selected} busy={busy}
+          {(staleProgress || staleStudy) && <p role="alert" className="notice">
+            This draft uses earlier records{(staleProgress ? progressObjective : studyObjective) && <> for <strong>{(staleProgress ? progressObjective : studyObjective)?.title}</strong></>}.
+            {" "}Copy any text you need, then discard the draft to use current records.
+          </p>}
+          {progressObjective && !editor && <fieldset className="optional-controls" disabled={studyDirty || dailyDirty}>
+            <legend className="visually-hidden">Progress and evidence controls</legend>
+            <ProgressPanel key={`${progressObjective.id}:${progressEpoch}`} objective={progressObjective} busy={busy}
+            workspace={staleProgress ? { ...workspace, progress: staleProgress.progress } : workspace} staleDraft={!!staleProgress}
             onVisitWorld={() => { if (!activeStudy) { worldButton.current?.focus(); openWorld(); } }}
-            onDirtyChange={setProgressDirty} onMutation={(task, message) => perform(async () => { adopt(await task()); setNotice(message); })} /></fieldset>}
-          {!editor && <fieldset className="optional-controls" disabled={progressDirty || dailyDirty}><legend className="visually-hidden">Opportunity controls</legend><StudyPanel key={`study:${selected?.id ?? "none"}:${progressEpoch}`} workspace={workspace} objective={selected} busy={busy}
+            onDirtyChange={setProgressDirty} onMutation={(task, message) => staleProgress ? Promise.resolve(false) : perform(async () => { adopt(await task()); setNotice(message); })} /></fieldset>}
+          {!editor && <fieldset className="optional-controls" disabled={progressDirty || dailyDirty}><legend className="visually-hidden">Opportunity controls</legend><StudyPanel key={`study:${studyObjective?.id ?? "none"}:${progressEpoch}`} workspace={workspace} draftWorkspace={staleStudy} layoutDirty={worldDirty} objective={studyObjective} busy={busy}
             onDirtyChange={setStudyDirty} onMutation={(task, message) => perform(async () => { adopt(await task()); setNotice(message); })} /></fieldset>}
           {!editor && <WorldPanel workspace={workspace} busy={busy} onMutation={(task, message) => perform(async () => { adopt(await task()); setNotice(message); })} />}
           {editor && (
@@ -409,6 +465,7 @@ function App() {
               {editor.kind === "objective" && <p className="muted">Project: {workspace.projects.find((item) => item.id === editor.project_id)?.title}</p>}
               {editor.kind === "work" && <p className="muted">Objective: {workspace.objectives.find((item) => item.id === editor.objective_id)?.title}</p>}
               {changedWork && <p role="alert" className="field-error">Saved work changed while you were editing. Copy any text you need before closing this draft and reviewing the current action.</p>}
+              {(changedProject || changedObjective) && <p role="alert" className="field-error">The saved {editor.kind} changed while you were editing. Copy any text you need, then close this draft to review the saved version.</p>}
               <form onSubmit={(event) => void submit(event)} noValidate>
                 {editor.kind === "project" && (
                   <TextField id="project-title" label="Project name" value={editor.title} limit={120}
@@ -418,7 +475,7 @@ function App() {
                   <>
                     <TextField id="objective-title" label="Bounded objective" value={editor.title} limit={500}
                       error={fieldError("objective-title")} onChange={(title) => updateEditor({ ...editor, title })} />
-                    {workspace.progress.criteria.some((item) => item.parent_id === editor.id && item.state === "locked") ? <div className="field">
+                    {editor.locked ? <div className="field">
                       <p className="detail-label">Criterion</p><p className="preserve-text">{editor.criterion}</p>
                       <p className="muted">A criterion has been locked for this objective. Use Progress and evidence to prepare a new version; this editor only changes the objective title.</p>
                     </div> : <TextField id="criterion" label="Criterion: how will you recognize the outcome?"
@@ -441,9 +498,9 @@ function App() {
                 )}
                 {!preview && errorNotice}
                 <div className="button-row">
-                  <button type="submit" disabled={!!changedWork}>{busy ? "Saving..." : editor.kind === "work" ? "Save next action and note" : `Save ${editor.kind}`}</button>
+                  <button type="submit" disabled={!!changedEditor}>{busy ? "Saving..." : editor.kind === "work" ? "Save next action and note" : `Save ${editor.kind}`}</button>
                   <button type="button" className="secondary" onClick={() => protectedAction(
-                    "Closing the editor will discard this unsaved draft.",
+                    "Closing the editor",
                     () => { setEditor(null); setError(null); },
                   )}>Cancel editing</button>
                 </div>
@@ -452,8 +509,8 @@ function App() {
           )}
           </div>
           {worldVisited && <div hidden={view === "work"}>
-            {activeStudy ? <section className="world-withheld" aria-labelledby="world-withheld-heading"><h2 id="world-withheld-heading">Strategic World is withheld during {activeStudy.phase.toUpperCase()}</h2><p>River Reach is separate from the fixed Horizon 1 presentation. Your saved province remains intact. Pause or leave the study explicitly in Work before playing.</p><button type="button" className="secondary" onClick={() => { setView("work"); queueMicrotask(() => { document.querySelectorAll<HTMLDetailsElement>(".study-panel > details, .study-settings").forEach((item) => { item.open = true; }); document.querySelector<HTMLElement>(".study-settings > summary")?.focus(); }); }}>Return to study settings</button></section>
-              : <Suspense fallback={<p role="status">Opening River Reach…</p>}><RiverReach key={`world:${worldEpoch}`} workspace={workspace} active={view !== "work"} chronicle={view === "chronicle"} busy={busy || !!guard || !!preview} onWorkspace={adopt} onDirtyChange={setWorldDirty} onPendingChange={setWorldBusy} onModalChange={setWorldModal} workDraftOpen={!!editor || progressDirty || studyDirty || dailyDirty} onIdentityModalChange={setIdentityModal} onReturnToWork={() => setView("work")} onChronicle={() => setView("chronicle")} /></Suspense>}
+            {activeStudy && <section className="world-withheld" aria-labelledby="world-withheld-heading"><h2 id="world-withheld-heading">Strategic World is withheld during {activeStudy.phase.toUpperCase()}</h2><p>River Reach is separate from the fixed Horizon 1 presentation. Your saved province remains intact. Pause or leave the study explicitly in Work before playing.</p><button type="button" className="secondary" onClick={() => { setView("work"); queueMicrotask(() => { document.querySelectorAll<HTMLDetailsElement>(".study-panel > details, .study-settings").forEach((item) => { item.open = true; }); document.querySelector<HTMLElement>(".study-settings > summary")?.focus(); }); }}>Return to study settings</button></section>}
+              {(!activeStudy || worldDirty) && <Suspense fallback={<p role="status">Opening River Reach…</p>}><RiverReach key={`world:${worldEpoch}`} workspace={workspace} active={!activeStudy && view !== "work"} chronicle={view === "chronicle"} busy={busy || !!guard || !!preview} onWorkspace={adopt} onDirtyChange={setWorldDirty} onPendingChange={setWorldBusy} onModalChange={setWorldModal} workDraftOpen={!!workDraft} onIdentityModalChange={setIdentityModal} onReturnToWork={() => setView("work")} onChronicle={() => setView("chronicle")} /></Suspense>}
           </div>}
           <footer className="records-panel">
             <div>
@@ -504,15 +561,16 @@ function App() {
         </Modal>
       )}
       {guard && (
-        <Modal title="Keep your unsaved draft?" onCancel={() => { guard.onKeep?.(); setGuard(null); }}>
-          <p>{guard.description}</p>
+        <Modal title={guard.drafts.length > 1 ? "Keep your unsaved drafts?" : "Keep your unsaved draft?"} onCancel={() => { guard.onKeep?.(); setGuard(null); }}>
+          <p>{guard.description} will discard {guard.drafts.length > 1 ? "both unsaved drafts" : "this unsaved draft"}.</p>
+          <ul className="draft-list">{guard.drafts.map(name => <li key={name}>{name}</li>)}</ul>
           <div className="button-row">
             <button type="button" onClick={() => { guard.onKeep?.(); setGuard(null); }}>Keep editing</button>
             <button type="button" className="secondary" onClick={() => {
               const task = guard.action;
               setGuard(null);
               task();
-            }}>Discard draft and continue</button>
+            }}>{guard.drafts.length > 1 ? "Discard drafts and continue" : "Discard draft and continue"}</button>
           </div>
         </Modal>
       )}

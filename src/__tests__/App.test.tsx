@@ -123,6 +123,192 @@ describe("Work", () => {
     expect(api.loadWorkspace).toHaveBeenCalledTimes(2); expect(screen.queryByRole("alert")).not.toBeInTheDocument(); expect(screen.queryByRole("button", { name: "Retry connection" })).not.toBeInTheDocument();
   });
 
+  describe("draft safety", () => {
+    const withCue: Workspace = { ...saved, progress: progressWorkspace.progress, study: {
+      ...emptyStudy, epochs: [studyEpoch], opportunities: [{ ...studyOpportunity, cue_at: new Date(Date.now() + 3_600_000).toISOString(), manifest_id: null }],
+    } };
+    const button = (name: string) => screen.getByRole("button", { name });
+    const unload = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const user = () => userEvent.setup({ delay: null });
+
+    it("reports both drafts before reloading and can return to each without changing saved records", async () => {
+      vi.mocked(api.loadWorld).mockResolvedValue(fundedWorld);
+      vi.mocked(api.previewWorld).mockResolvedValue(validPreview);
+      const u = user(); await ready();
+      expect(unload()).toBe(true);
+      const field = await editAction(u);
+      await u.type(field, " unfinished");
+      expect(unload()).toBe(false);
+      await u.click(button("World"));
+      await u.click(await screen.findByRole("button", { name: "Reconfigure" }));
+      await u.click(button("Remove Survey Lodge 1"));
+      await u.click(button("Reload saved records"));
+      const guard = screen.getByRole("dialog", { name: "Keep your unsaved drafts?" });
+      expect(guard).toHaveTextContent(/next action and note/i);
+      expect(guard).toHaveTextContent(/layout/i);
+      await u.keyboard("{Escape}");
+      await u.click(button("Resume Work draft"));
+      await waitFor(() => expect(field).toHaveFocus());
+      expect(field).toHaveValue("Sketch the bed on paper unfinished");
+      await u.click(button("Resume layout draft"));
+      await waitFor(() => expect(document.getElementById("layout-draft")).toHaveFocus());
+      await u.click(button("Reload saved records"));
+      await u.click(button("Discard drafts and continue"));
+      await screen.findByText("Saved records reloaded.");
+      expect(unload()).toBe(true);
+      expect(screen.queryByRole("button", { name: /Resume .+ draft/ })).toBeNull();
+      expect(api.worldCommand).not.toHaveBeenCalled();
+      expect(api.saveWork).not.toHaveBeenCalled();
+    });
+
+    it("keeps a smaller entry visible until use or cancellation and clears cancelled text", async () => {
+      const u = user(); await ready();
+      await u.click(screen.getByText("Need a different way to start?"));
+      await u.click(button("Make the entry smaller"));
+      await u.type(screen.getByLabelText("Small action"), "Still deciding");
+      for (const name of ["Resume work", "Choose another priority", "Rest or step away"]) {
+        await u.click(button(name));
+        expect(screen.getByLabelText("Small action")).toHaveValue("Still deciding");
+        expect(button("Save where I stopped")).toBeDisabled();
+        expect(unload()).toBe(false);
+      }
+      await u.click(screen.getByText("Need a different way to start?"));
+      await u.click(button("Resume Work draft"));
+      await waitFor(() => expect(screen.getByLabelText("Small action")).toHaveFocus());
+      await u.click(button("Cancel smaller entry"));
+      expect(unload()).toBe(true);
+      expect(button("Rest or step away")).toBeEnabled();
+      await u.click(button("Make the entry smaller"));
+      expect(screen.getByLabelText("Small action")).toHaveValue("");
+    });
+
+    it("reopens a collapsed opportunity and focuses its original text", async () => {
+      vi.mocked(api.loadWorkspace).mockResolvedValue(withCue);
+      const u = user(); await ready();
+      await u.click(screen.getByText(/Work opportunities/));
+      await u.click(button("Plan an opportunity"));
+      const field = screen.getByLabelText("What observable first action will count as a meaningful start?");
+      await u.type(field, " draft");
+      await u.click(screen.getByText(/Work opportunities/));
+      await waitFor(() => expect(field).not.toBeVisible());
+      await u.click(button("Resume Work draft"));
+      await waitFor(() => expect(field).toHaveFocus());
+      expect(field).toBeVisible();
+    });
+
+    it("withholds a layout when another window starts a study and restores the draft after pause", async () => {
+      vi.mocked(api.loadWorkspace).mockResolvedValue(withCue);
+      vi.mocked(api.loadWorld).mockResolvedValue(fundedWorld);
+      vi.mocked(api.previewWorld).mockResolvedValue(validPreview);
+      const u = user(); await ready();
+      await u.click(button("World"));
+      await u.click(await screen.findByRole("button", { name: "Reconfigure" }));
+      await u.click(button("Remove Survey Lodge 1"));
+      expect(button("Resume layout draft")).toBeVisible();
+      vi.mocked(api.loadWorkspace).mockResolvedValue({ ...withCue, generation: "active", study: { ...withCue.study, manifests: [studyManifest] } });
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(screen.getByText(/Strategic World is withheld/)).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Resume layout draft" })).toBeNull();
+      expect(document.getElementById("layout-draft")).toBeNull();
+      expect(unload()).toBe(false);
+      vi.mocked(api.loadWorkspace).mockResolvedValue({ ...withCue, generation: "paused" });
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(button("Resume layout draft")).toBeVisible();
+      expect(document.getElementById("layout-draft")).toBeVisible();
+      expect(api.worldCommand).not.toHaveBeenCalled();
+    });
+
+    it("reopens collapsed progress details and returns focus to the draft", async () => {
+      vi.mocked(api.loadWorkspace).mockResolvedValue(withCue);
+      const u = user(); await ready();
+      await u.click(screen.getByText("Progress and evidence"));
+      await u.click(button("Record evidence"));
+      const field = screen.getByLabelText("What happened or was observed?");
+      await u.type(field, "Keep these observations");
+      await u.click(screen.getByText("Progress and evidence"));
+      expect(field).not.toBeVisible();
+      await u.click(button("Resume Work draft"));
+      await waitFor(() => expect(screen.getByLabelText("Evidence source")).toHaveFocus());
+      expect(field).toBeVisible();
+      expect(field).toHaveValue("Keep these observations");
+      expect(api.recordEvidence).not.toHaveBeenCalled();
+    });
+
+    it.each(["progress", "opportunity"])("keeps the original %s draft when a background read changes focus", async (kind) => {
+      vi.mocked(api.loadWorkspace).mockResolvedValue(withCue);
+      const u = user(); await ready();
+      const progress = kind === "progress";
+      await u.click(screen.getByText(progress ? "Progress and evidence" : /Work opportunities/));
+      await u.click(button(progress ? "Record evidence" : "Plan an opportunity"));
+      const label = progress ? "What happened or was observed?" : "What observable first action will count as a meaningful start?";
+      const input = screen.getByLabelText(label);
+      await u.clear(input);
+      await u.type(input, "Belongs to the original goal");
+      vi.mocked(api.loadWorkspace).mockResolvedValue({ ...withCue, generation: "next", selected_objective_id: secondId });
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(screen.getByLabelText("Parent objective")).toHaveValue(secondId);
+      expect(screen.getByLabelText(label)).toHaveValue("Belongs to the original goal");
+      expect(screen.getByText(/This draft uses earlier records/)).toHaveTextContent(withCue.objectives[0].title);
+      expect(button(progress ? "Save evidence" : "Confirm opportunity")).toBeDisabled();
+      await u.click(button(progress ? "Discard progress draft" : "Discard opportunity draft"));
+      expect(screen.queryByLabelText(label)).toBeNull();
+      expect(button("Inbox")).toBeEnabled();
+      expect(unload()).toBe(true);
+    });
+
+    it("checks a conflict without losing the draft and retries only on an explicit save", async () => {
+      const u = user(); await ready();
+      vi.mocked(api.saveWork).mockRejectedValueOnce({ code: "conflict", message: "Records changed." })
+        .mockResolvedValueOnce({ ...saved, generation: "done" });
+      const field = await editAction(u);
+      await u.type(field, " edited");
+      await u.click(button("Save next action and note"));
+      vi.mocked(api.loadWorkspace).mockResolvedValue({ ...saved, generation: "newer" });
+      await u.click(button("Check saved version"));
+      await waitFor(() => expect(field).toHaveFocus());
+      expect(api.saveWork).toHaveBeenCalledTimes(1);
+      expect(field).toHaveValue("Sketch the bed on paper edited");
+      await u.click(button("Save next action and note"));
+      expect(api.saveWork).toHaveBeenLastCalledWith(expect.objectContaining({ expected_generation: "newer", description: "Sketch the bed on paper edited" }));
+      await screen.findByText("Next action and note saved on this device.");
+      expect(unload()).toBe(true);
+    });
+
+    it.each(["project", "objective"])("blocks overwriting a changed %s even if a refresh reuses its revision", async kind => {
+      vi.mocked(api.loadWorkspace).mockResolvedValue(withCue);
+      const u = user(); await ready();
+      await u.click(button("Edit " + kind));
+      const field = screen.getByLabelText(kind === "project" ? "Project name" : "Bounded objective");
+      await u.clear(field); await u.type(field, "Local draft");
+      vi.mocked(api.loadWorkspace).mockResolvedValue({ ...withCue, generation: "newer",
+        projects: [{ ...saved.projects[0], title: "Changed project" }],
+        objectives: [{ ...saved.objectives[0], title: "Changed objective" }, saved.objectives[1]],
+      });
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(field).toHaveValue("Local draft");
+      expect(button("Save " + kind)).toBeDisabled();
+      expect(screen.getByRole("alert")).toHaveTextContent("changed while you were editing");
+      await u.keyboard("{Enter}");
+      expect(api.updateProject).not.toHaveBeenCalled();
+      expect(api.updateObjective).not.toHaveBeenCalled();
+    });
+
+    it("does not let an older background response hide a newer update", async () => {
+      vi.mocked(api.loadWorkspace).mockResolvedValue(withCue);
+      await ready();
+      let finish!: (value: Workspace) => void;
+      vi.mocked(api.loadWorkspace).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+        .mockResolvedValueOnce({ ...withCue, generation: "after", selected_objective_id: secondId });
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        window.dispatchEvent(new Event("focus"));
+        await Promise.resolve();
+        finish(withCue);
+      });
+      expect(screen.getByLabelText("Parent objective")).toHaveValue(secondId);
+    });
+  });
+
   it("keeps World unloaded on startup and preserves a Work draft across voluntary navigation", async () => {
     vi.mocked(api.loadWorld).mockResolvedValue({ ...world, chapter: null });
     const user = userEvent.setup(); await ready(); expect(api.loadWorld).not.toHaveBeenCalled();

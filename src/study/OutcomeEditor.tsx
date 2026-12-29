@@ -8,16 +8,18 @@ interface Props {
   opportunity: { id: string; objective_id: string; meaningful_start: string; cue_at: string; window_seconds: number };
   correcting: boolean;
   busy: boolean;
+  stale?: boolean;
   onMutation: StudyMutation;
   onClose: () => void;
 }
-export default function OutcomeEditor({ workspace, opportunity, correcting, busy, onMutation, onClose }: Props) {
+export default function OutcomeEditor({ workspace, opportunity, correcting, busy, stale, onMutation, onClose }: Props) {
   const [draft, setDraft] = useState({ report: "unknown" as api.RecordOpportunityOutcomeInput["report"], started: "", precision: "unknown" as api.TimePrecision, uncertainty: "", note: "", technical_failure: false, uncertainty_reason: "", correction_reason: "", priority_advanced: "", quality_note: "", acceptance_id: "" });
   const [error, setError] = useState("");
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => { ref.current?.querySelector<HTMLElement>("input")?.focus(); }, []);
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (busy || stale) return;
     const fail = (message: string, id: string) => { setError(message); document.getElementById(id)?.focus(); };
     const started_at = draft.report === "started" ? utcDateTime(draft.started) : null;
     if (draft.report === "started" && draft.precision !== "unknown" && !started_at) return fail("Enter the reported start time, or choose unknown precision.", "outcome-time");
@@ -57,6 +59,6 @@ export default function OutcomeEditor({ workspace, opportunity, correcting, busy
       <p className="muted">This link does not accept work or issue currency. Record and accept qualifying evidence separately in Progress and evidence.</p>
     </details>
     {correcting && <StudyField id="outcome-correction" label="Reason for this outcome correction"><textarea id="outcome-correction" rows={2} maxLength={2000} value={draft.correction_reason} onChange={(event) => setDraft({ ...draft, correction_reason: event.target.value })} /></StudyField>}
-    <div className="button-row"><button type="submit" disabled={busy}>Save observation</button><button type="button" className="secondary" onClick={onClose}>Discard observation draft</button></div>
+    <div className="button-row"><button type="submit" disabled={busy || stale}>Save observation</button><button type="button" className="secondary" onClick={onClose}>Discard observation draft</button></div>
   </form>;
 }
