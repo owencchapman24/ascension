@@ -26,6 +26,7 @@ const metadata = { revision: 1, created_at: timestamp, updated_at: timestamp };
 export const progressWorkspace: Workspace = {
   inbox: { captures: [], commands: [] },
   flow: { steps: [], references: [] },
+  routines: { definitions: [], occurrences: [] },
   daily: { objectives: [{ objective_id: id(2), status: "active", priority: 0, revision: 1, updated_at: timestamp }], checkpoints: [], commands: [] },
   world: { chapter: null, spending: [], commands: [] },
   study: emptyStudy,
