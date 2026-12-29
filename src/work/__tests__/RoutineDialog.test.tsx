@@ -180,9 +180,11 @@ describe("Routines from Work", () => {
     await user.click(control("Save routine"));
     expect(dialog().getByRole("alert")).toHaveTextContent("Lost response");
     expect(control("Save routine")).toBeDisabled();
+    await waitFor(() => expect(control("Refresh and keep draft")).toHaveFocus());
     vi.mocked(api.loadWorkspace).mockResolvedValueOnce(state([weekly], [], id(801)));
-    await user.click(control("Refresh and keep draft"));
+    await user.keyboard("{Enter}");
     expect(title()).toHaveValue(weekly.title);
+    await waitFor(() => expect(title()).toHaveFocus());
     expect(dialog().getByText(/routine with this name/)).toBeVisible();
     expect(control("Save routine")).toBeDisabled();
     expect(saved).toHaveBeenCalledOnce();
@@ -214,6 +216,18 @@ describe("Routines from Work", () => {
     expect(saved).toHaveBeenCalledOnce();
   });
 
+  it("keeps focus inside History when reload removes the retry button", async () => {
+    const { user, launcher } = await open(state([weekly]));
+    saved.mockRejectedValueOnce(new Error("Lost response"));
+    await user.click(control("Log one"));
+    await user.click(control("History"));
+    await user.click(control("Reload routines"));
+    await waitFor(() => expect(control("Current")).toHaveFocus());
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(launcher).toHaveFocus());
+    expect(saved).toHaveBeenCalledOnce();
+  });
+
   it("rolls the week forward on focus and catches a date change while editing", async () => {
     const { user } = await open(state([weekly], [entry(weekly)]));
     expect(dialog().getByText("1 of 2 this week")).toBeVisible();
@@ -227,7 +241,10 @@ describe("Routines from Work", () => {
     expect(control("Save routine")).toBeDisabled();
     await user.click(control("Refresh and keep draft"));
     expect(title()).toHaveValue("Sketch seeds");
+    await waitFor(() => expect(title()).toHaveFocus());
     expect(control("Save routine")).toBeEnabled();
+    await user.keyboard("{Escape}");
+    expect(control("Keep editing")).toHaveFocus();
     expect(saved).not.toHaveBeenCalled();
   });
 

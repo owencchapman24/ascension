@@ -60,6 +60,12 @@ All 17 confirmed restores produced one diagnostic each. Twelve fresh-profile res
 | Installed executable | `3A8B0397AA9B04CDF84DB489A0956E40D08AB844A924B05D758AFCB4CE2F6A59` |
 | Complete synthetic export | `C9522445032B0821584F4E08ACBCFBEC3C6D75D2ECA36392459A79455F88C32D` |
 
+## Pre-PR keyboard review
+
+Three focus assertions failed when a save response was lost, a stale draft was refreshed or a reload finished in History. The dialog now focuses the refresh control after an uncertain save, the retained name field after refreshing and **Current** when reloading in History. Tests also exercise Enter to refresh and Escape to protect the draft or return to Work.
+
+After the focus fix, all 12 routine dialog tests and the full 210-test frontend suite passed. Type checking and the 55-module production build passed again. The installed package hashes above identify the earlier build.
+
 ## Limits
 
 Synthetic tests cover data and interaction behavior. They do not measure habit formation, human productivity, screen-reader use or physical power loss. The offline checks apply to WebView2. An isolated stress run cannot rule out every intermittent restore failure. The earlier [Stage 4.5 investigation](STAGE_4_5_VERIFICATION.md) still applies. No real studies, normal installation changes, hosted CI or publication were involved.

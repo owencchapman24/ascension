@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Modal from "../Modal";
 import * as api from "../platform/client";
 import type { RoutineProps } from "./RoutineDialog";
@@ -32,6 +32,7 @@ export default function RoutineEditor({ routine, launcher, workspace, busy, toda
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   const [notice, setNotice] = useState("");
+  const restoreFocus = useRef(false);
   const { title, days, kind, target, keep } = fields;
   const dirty = JSON.stringify(fields) !== JSON.stringify(baseline);
   const length = [...title].length;
@@ -42,6 +43,13 @@ export default function RoutineEditor({ routine, launcher, workspace, busy, toda
   const week = weekStart(today);
   const frozen = routine && kind === "weekly" && occurrences.find((row) => row.routine_id === routine.id && row.period_start === week);
   const changedDays = days.join() !== baseline.days.join() || keep !== baseline.keep;
+
+  // A save or reload can disable or remove the button that held focus.
+  useEffect(() => {
+    if (busy || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    (document.getElementById("routine-refresh") ?? document.getElementById("routine-title"))?.focus();
+  });
 
   useEffect(() => {
     if (!dirty) return;
@@ -58,6 +66,7 @@ export default function RoutineEditor({ routine, launcher, workspace, busy, toda
 
   function refresh() {
     void run(async () => {
+      restoreFocus.current = true;
       const saved = await api.loadWorkspace();
       onWorkspace(saved);
       setGeneration(saved.generation); setDate(refreshDay()); setStale(false); setError("");
@@ -97,6 +106,7 @@ export default function RoutineEditor({ routine, launcher, workspace, busy, toda
       const id = routine?.id ?? saved.routines.definitions.find((item) => !existing.has(item.id))?.id;
       finish("Routine saved.", id);
     }, (failure) => {
+      restoreFocus.current = true;
       setError(failure.message);
       setStale(failure.code === "conflict" || failure.code === "connection_error");
     });
@@ -159,7 +169,7 @@ export default function RoutineEditor({ routine, launcher, workspace, busy, toda
           : notice && <p role="status" className="notice">{notice}</p>}
         <div className="button-row">
           <button type="submit" disabled={changed || needsReview || duplicate}>Save routine</button>
-          {needsReview && !changed && !duplicate && <button type="button" className="secondary" onClick={refresh}>Refresh and keep draft</button>}
+          {needsReview && !changed && !duplicate && <button type="button" id="routine-refresh" className="secondary" onClick={refresh}>Refresh and keep draft</button>}
           <button type="button" className="secondary" onClick={cancel}>Cancel</button>
         </div>
       </fieldset>

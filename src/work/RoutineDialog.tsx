@@ -80,7 +80,7 @@ export default function RoutineDialog(props: RoutineProps) {
     if (busy || editing) return;
     const id = error ? "routine-reload" : focusAfter.current;
     focusAfter.current = "";
-    if (id) queueMicrotask(() => (document.getElementById(id) ?? document.getElementById("routine-add"))?.focus());
+    if (id) queueMicrotask(() => (document.getElementById(id) ?? document.querySelector<HTMLElement>(".routine-toolbar button:enabled"))?.focus());
   }, [busy, editing, error, limit, workspace]);
 
   function finish(message: string, id?: string) {
