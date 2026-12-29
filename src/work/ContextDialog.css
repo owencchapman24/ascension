@@ -1,0 +1,18 @@
+.context-panel .muted { font-size: .9rem; font-weight: 400; }
+.context-core { background: #edf6f1; border-left: 4px solid #387468; margin-bottom: 18px; padding: 12px 16px; }
+.context-core h3 { font-size: 1rem; margin-bottom: 4px; }
+.context-core p { margin: 0; }
+.context-core p + p { margin-top: 4px; }
+.context-panel .context-choice { margin: 0 0 16px; }
+.context-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin-bottom: 6px; }
+.context-heading label, .context-references label { margin: 0; }
+.context-panel textarea { display: block; }
+.context-choice legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.context-references { max-height: 22vh; overflow-y: auto; border: 1px solid #cdd9d6; border-radius: 6px; }
+.context-references label { cursor: pointer; padding: 8px 12px; }
+.context-references label + label { border-top: 1px solid #dbe4e0; }
+.context-references label:hover, .context-references label:focus-within { background: #edf6f1; }
+.context-references .muted { display: block; }
+.context-references .preserve-text { min-width: 0; }
+.context-copy button:last-child { margin-left: auto; }
+#context-preview { height: clamp(180px, 47vh, 470px); padding: 14px 16px; background: #f7faf9; font: .92rem/1.55 Consolas, monospace; margin-bottom: 18px; }
