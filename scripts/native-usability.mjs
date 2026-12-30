@@ -1,9 +1,68 @@
 // The caller supplies the isolated, installed WebView2 harness and synthetic
 // chapters. A cancelable event probes the unload guard without closing a window.
 import assert from 'node:assert/strict';
+import manifest from '../package.json' with { type: 'json' };
 
 const unloadBlocked = h => h.evaluate("!window.dispatchEvent(new Event('beforeunload', { cancelable: true }))");
 const draftRows = h => h.evaluate("Array.from(document.querySelectorAll('.rr-draft-list li > span'), e => e.textContent)");
+
+// Use the ordinary saved-action fixture with deliberately unavailable backups.
+// Emulate the minimum viewport and larger text only in this disposable WebView.
+export async function verifyScaledWork({ workspace, evaluate, clientSend, until, key, shot, checks }) {
+  const original = await workspace();
+  const before = await evaluate(`({ font: document.documentElement.style.fontSize,
+    pixels: parseFloat(getComputedStyle(document.documentElement).fontSize), x: scrollX, y: scrollY })`);
+  const visibleFocus = id => until(() => evaluate(`(() => {
+    const item = document.activeElement;
+    const rect = item.getBoundingClientRect();
+    return item.id === ${JSON.stringify(id)} && item.matches(':focus-visible')
+      && parseFloat(getComputedStyle(item).outlineWidth) > 0
+      && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+  })()`), 'visible keyboard focus on ' + id);
+
+  try {
+    await clientSend('Emulation.setDeviceMetricsOverride', { width: 640, height: 600, deviceScaleFactor: 0, mobile: false });
+    await evaluate("document.documentElement.style.fontSize = '150%'");
+    await until(() => evaluate(`innerWidth === 640 && innerHeight === 600 &&
+      parseFloat(getComputedStyle(document.documentElement).fontSize) >= ${before.pixels * 1.5}`), 'enlarged Work viewport');
+    assert.equal(await evaluate("window.__TAURI_INTERNALS__.invoke('plugin:app|version')"), manifest.version);
+    assert.ok((await evaluate("document.querySelector('.local-label').innerText")).includes('v' + manifest.version));
+    assert.equal(await evaluate("document.querySelector('.saved-action h3').innerText"), original.actions[0].description);
+    assert.equal(await evaluate("document.querySelector('.saved-note p').innerText"), original.notes[0].text);
+    await until(() => evaluate(`!!document.querySelector('.backup-panel [role=alert]')?.innerText.trim()`), 'visible recovery warning');
+    assert.ok(await evaluate(`[document.documentElement, document.querySelector('.work-panel'), document.querySelector('.backup-panel')]
+      .every(e => e.scrollWidth <= e.clientWidth + 1)`), 'Work and recovery fit horizontally');
+    await evaluate("document.querySelector('.saved-action').scrollIntoView({block:'center'})");
+    await shot('readiness-work-scaled.png');
+    await evaluate("document.querySelector('.backup-panel').scrollIntoView({block:'start'})");
+    await shot('readiness-recovery-scaled.png');
+
+    await evaluate(`Array.from(document.querySelectorAll('nav button')).find(e => e.textContent === 'Inbox').focus()`);
+    await key('Tab', 'Tab', 9);
+    await visibleFocus('quick-capture');
+    await key('Enter', 'Enter', 13);
+    await visibleFocus('capture-text');
+    assert.ok(await evaluate(`(() => {
+      const field = document.activeElement;
+      const dialog = field.closest('[role=dialog][aria-modal=true]');
+      return document.querySelector('main').inert && dialog?.scrollWidth <= dialog?.clientWidth + 1
+        && field.labels[0]?.innerText.trim() && document.getElementById(field.getAttribute('aria-describedby'))?.innerText.trim();
+    })()`), 'Quick capture fits and has a label and hint');
+    await shot('readiness-capture-scaled.png');
+    await key('Escape', 'Escape', 27);
+    await visibleFocus('quick-capture');
+    assert.deepEqual(await workspace(), original);
+  } finally {
+    try {
+      if (await evaluate("!!document.getElementById('capture-text')")) await key('Escape', 'Escape', 27);
+    } finally {
+      await clientSend('Emulation.clearDeviceMetricsOverride');
+      await evaluate(`document.documentElement.style.fontSize = ${JSON.stringify(before.font)};
+        document.activeElement.blur(); window.scrollTo(${before.x}, ${before.y})`);
+    }
+  }
+  checks.push('The displayed version matches the native app and manifest. At a 640 × 600 WebView viewport with 150% root text, saved Work, backup warning and Quick capture fit horizontally. Tab, Enter and Escape keep visible focus and preserve the saved workspace.');
+}
 
 async function startSandboxDraft(h) {
   await h.clickButton('Explore sandbox layouts');

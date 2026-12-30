@@ -8,7 +8,7 @@ import { verifyFlow } from './native-flow.mjs';
 import { verifyHandoff } from './native-handoff.mjs';
 import { verifyRoutines } from './native-routines.mjs';
 import { verifyIdentity, verifyRestoredIdentity } from './native-identity.mjs';
-import { verifyDraftNavigation } from './native-usability.mjs';
+import { verifyDraftNavigation, verifyScaledWork } from './native-usability.mjs';
 import { verifyEmptyWeeklyReview, verifyWeeklyReview } from './native-weekly-review.mjs';
 
 export async function verifyDaily(h) {
@@ -189,6 +189,7 @@ export async function verifyDaily(h) {
   assert.equal(w.study.epochs.length,0);await refresh();
   await until(async()=>(await invoke('backup_status')).state==='warning','nonblocking backup failure');
   assert.equal((await workspace()).actions[0].description,'Write the synthetic input.');
+  await verifyScaledWork({ ...h, shot });
   await summary('Work opportunities');await clickButton('Plan an opportunity');
   await input('opportunity-start','Write the first synthetic input label.');
   await timed('ordinary_plan_ui',async()=>{await clickButton('Confirm opportunity');await notice('Ordinary opportunity saved');});

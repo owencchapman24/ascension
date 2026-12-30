@@ -159,6 +159,58 @@ fn initialization_and_restart_preserve_authoritative_records_and_selection() {
 }
 
 #[test]
+fn isolated_return_to_a_pre_upgrade_export_preserves_later_work_and_recovery_points() {
+    // The two builds share database v10 and export v9. Seed all Work records
+    // in a single transaction so the first daily point contains the full set.
+    let mut source = Fixture::new();
+    let initial = source.restore(SAMPLE).workspace;
+    let portable = source.service.export_bytes().unwrap();
+    let existing_backups = source.backup_paths();
+    drop(source.service);
+    let daily = fs::read_dir(&source.backups)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("daily-v1-")
+        })
+        .unwrap();
+    let verified = fs::read(&daily).unwrap();
+    let damaged = source.backups.join("daily-v1-9999-12-31.sqlite3");
+    fs::write(&damaged, b"synthetic incomplete copy").unwrap();
+
+    source.service = WorkspaceService::open(&source.database, &source.backups).unwrap();
+    assert_eq!(source.backup_paths(), existing_backups);
+    assert_eq!(source.service.load_workspace().unwrap(), initial);
+    assert_eq!(source.service.export_bytes().unwrap(), portable);
+    let preview = source.service.preview_recovery().unwrap();
+    assert_eq!(preview.schema_version, 9);
+    assert_eq!(preview.incoming_counts, RecordCounts::from(&initial));
+    source.service.discard_preview();
+    let revised = source
+        .service
+        .save_work(save_input(&initial, Some("Later synthetic edit".into())))
+        .unwrap();
+    let current = source.service.export_bytes().unwrap();
+    assert_ne!(current, portable);
+    drop(source.service);
+
+    // Return to the earlier point in a distinct profile with its own backups.
+    let mut separate = Fixture::new();
+    separate.restore(&portable);
+    drop(separate.service);
+    let recovered = WorkspaceService::open(&separate.database, &separate.backups).unwrap();
+    assert_eq!(recovered.export_bytes().unwrap(), portable);
+    let retained = WorkspaceService::open(&source.database, &source.backups).unwrap();
+    assert_eq!(retained.load_workspace().unwrap(), revised);
+    assert_eq!(retained.export_bytes().unwrap(), current);
+    assert_eq!(fs::read(daily).unwrap(), verified);
+    assert_eq!(fs::read(damaged).unwrap(), b"synthetic incomplete copy");
+}
+
+#[test]
 fn edits_keep_identity_and_only_changed_records_advance_revision() {
     let mut fixture = Fixture::new();
     let original = fixture.populate();
