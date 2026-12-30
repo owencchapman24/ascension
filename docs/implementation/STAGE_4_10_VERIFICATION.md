@@ -2,7 +2,7 @@
 
 [Weekly Review](../specs/STAGE_4_10.md) began on the Stage 4.9 merge at `1568574`. All checks used synthetic data. The Windows x64 environment used Node 22.23.3, npm 10.9.9, Rust 1.99.1 MSVC, Visual C++ 14.44, Windows SDK 10.0.26100 and WebView2 159.0.4402.78.
 
-## Automated checks
+## Initial automated checks
 
 | Command | Result |
 | --- | --- |
@@ -25,7 +25,7 @@ The application source is at `96157fc`. Cargo ran with one build job and used fi
 - The first full frontend run exposed a fixed count of Tab presses in the first-project test. The test now verifies the sequence of named buttons through **Create your first project**, including **Weekly review**.
 - An initial regression test reproduced a stale local checkpoint date after changing time zones while today stayed the same. Refocusing now checks both the date and the device time zone. The test simulates the boundary without changing the Windows clock or system settings. Routine dates stay fixed.
 
-## Installed Windows verification
+## Initial installed Windows verification
 
 Two isolated x64 builds each passed 162 checks with `scripts/verify-native.ps1 -RestoreStress`. The first run preceded the time zone fix. The final run used application code at `96157fc` and verification scripts at `e6b4521`.
 
@@ -54,6 +54,14 @@ All 17 restore attempts produced diagnostics. Twelve fresh profiles, one recover
 | Complete export | `8E01847C05C4A5B7360D60EFAB373E2B94A6D9552BE85956443CA9D90536E1C9` |
 | Installed verification report | `6A9BFB6E639109AF28AB665406AD4D029866F2A580CDE4D829C522E245DDEF10` |
 | Restore stress report | `7F77605476A1EA4167F046816BF41AA43BDC5EFC22EEA65B2C6B58414D81EBF7` |
+
+## Pre-PR review
+
+The correction chain follows save order, which can differ from timestamp order after a clock adjustment. A regression test reproduced a case where an intermediate correction dated in the future hid a subsequent correction saved with the correct date. The review now follows the entire chain and displays the last correction applicable through today. The original day still receives exactly one count.
+
+A full run in UTC also exposed a timing dependency in the export test. The launcher can appear before the background recovery check completes. The integration tests now wait for the initial recovery status before assigning the next command response. The assertions still check the exact command sequence.
+
+On `e3b64ae`, both TypeScript projects, the production build, all 14 native script syntax checks and all 299 frontend tests across 21 files passed. All 19 Weekly Review tests also passed in both `America/Los_Angeles` and `Pacific/Auckland`. The hashes above identify the second installed run before this review.
 
 ## Limits
 
