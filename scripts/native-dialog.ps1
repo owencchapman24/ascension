@@ -91,12 +91,6 @@ $visitor = [NativeDialogControls+Visitor]{ param($handle, $unused)
     $nativeControls.Add([PSCustomObject]@{ handle=$handle; class=$class.ToString(); id=[NativeDialogControls]::GetDlgCtrlID($handle); label=$label.ToString(); visible=[NativeDialogControls]::IsWindowVisible($handle); enabled=[NativeDialogControls]::IsWindowEnabled($handle) })
     return $true
 }
-[void][NativeDialogControls]::EnumChildWindows([IntPtr]$dialog.Current.NativeWindowHandle, $visitor, [IntPtr]::Zero)
-if ($Action -eq 'Inspect') {
-    $nativeControls | ConvertTo-Json -Depth 3
-    [PSCustomObject]@{ dialog = $dialog.Current.Name; class = $dialog.Current.ClassName; handle = $dialog.Current.NativeWindowHandle } | ConvertTo-Json
-    exit
-}
 $buttonId = if ($Action -eq 'Cancel') { 2 } else { 1 }
 function Assert-Control([IntPtr]$Handle) {
     [uint32]$owner = 0
@@ -105,17 +99,28 @@ function Assert-Control([IntPtr]$Handle) {
         throw 'Native control no longer belongs to the isolated dialog.'
     }
 }
-$button = @($nativeControls | Where-Object { $_.class -eq 'Button' -and $_.id -eq $buttonId -and $_.visible -and $_.enabled })
-if ($button.Count -ne 1) { throw 'Expected one enabled native dialog button.' }
+# The dialog and its button can appear before the shell creates the file-name
+# control. Wait on this same dialog within the original deadline, before typing.
+$editId = if ($Title -eq 'Preview an Ascension export') { 1148 } else { 1001 }
+while ($true) {
+    $nativeControls.Clear()
+    [void][NativeDialogControls]::EnumChildWindows([IntPtr]$dialog.Current.NativeWindowHandle, $visitor, [IntPtr]::Zero)
+    if ($Action -eq 'Inspect') {
+        $nativeControls | ConvertTo-Json -Depth 3
+        [PSCustomObject]@{ dialog = $dialog.Current.Name; class = $dialog.Current.ClassName; handle = $dialog.Current.NativeWindowHandle } | ConvertTo-Json
+        exit
+    }
+    $button = @($nativeControls | Where-Object { $_.class -eq 'Button' -and $_.id -eq $buttonId -and $_.visible -and $_.enabled })
+    $edit = @($nativeControls | Where-Object { $_.class -eq 'Edit' -and $_.id -eq $editId -and $_.visible -and $_.enabled })
+    if ($button.Count -gt 1 -or ($Action -eq 'Select' -and $edit.Count -gt 1)) {
+        throw 'Ambiguous native dialog controls.'
+    }
+    if ($button.Count -eq 1 -and ($Action -eq 'Cancel' -or $edit.Count -eq 1)) { break }
+    if ([DateTime]::UtcNow -ge $deadline) { throw 'Native dialog controls did not become ready.' }
+    Start-Sleep -Milliseconds 50
+}
 if ($Action -eq 'Select') {
     if (!$SelectedPath) { throw 'A disposable file path is required.' }
-    # Observed common-dialog IDs: Save uses 1001, Open uses edt1 (1148).
-    $editId = if ($Title -in @('Export saved Ascension records', 'Export an Ascension recovery copy')) { 1001 } else { 1148 }
-    $edit = @($nativeControls | Where-Object { $_.class -eq 'Edit' -and $_.id -eq $editId -and $_.visible -and $_.enabled })
-    if ($edit.Count -ne 1) {
-        $nativeControls | Where-Object { $_.class -in @('Edit', 'Button') } | ConvertTo-Json -Depth 3 | Write-Output
-        throw 'Expected one native file-name edit control.'
-    }
     # A newly visible Save dialog can still be setting its default filename.
     # Identify the field by its expected initial value and read it back across
     # multiple UI message turns. Never approve an unverified destination.
