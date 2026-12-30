@@ -2,6 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
+import { version } from "../../package.json";
 import * as api from "../platform/client";
 import type { ImportPreview, Workspace } from "../platform/client";
 import { emptyProgress, progressWorkspace } from "../progress/__tests__/fixtures";
@@ -361,16 +362,18 @@ describe("Work", () => {
 
     it("does not let an older background response hide a newer update", async () => {
       vi.mocked(api.loadWorkspace).mockResolvedValue(withCue);
-      await ready();
+      // Flush the initial workspace effect that subscribes to window focus.
+      await act(async () => { render(<App />); });
       let finish!: (value: Workspace) => void;
       vi.mocked(api.loadWorkspace).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
         .mockResolvedValueOnce({ ...withCue, generation: "after", selected_objective_id: secondId });
       await act(async () => {
         window.dispatchEvent(new Event("focus"));
         window.dispatchEvent(new Event("focus"));
-        await Promise.resolve();
-        finish(withCue);
       });
+      expect(api.loadWorkspace).toHaveBeenCalledTimes(3);
+      expect(screen.getByLabelText("Parent objective")).toHaveValue(secondId);
+      await act(async () => finish(withCue));
       expect(screen.getByLabelText("Parent objective")).toHaveValue(secondId);
     });
   });
@@ -714,6 +717,7 @@ describe("Work", () => {
     vi.mocked(api.loadWorkspace).mockRejectedValueOnce(new Error("A native desktop connection is required."));
     const user = userEvent.setup({ delay: null }); render(<App />);
     expect(await screen.findByRole("alert")).toHaveTextContent("A native desktop connection is required.");
+    expect(screen.getByText(`v${version}`)).toBeVisible();
     await user.tab(); expect(screen.getByRole("button", { name: "Retry connection" })).toHaveFocus();
     await user.keyboard("{Enter}"); expect(await screen.findByRole("heading", { name: "Work" })).toBeInTheDocument();
   });
@@ -735,6 +739,8 @@ describe("Work", () => {
     expect(within(dialog).getByRole("row", { name: "Stewards 0 1" })).toBeVisible();
     const cancel = within(dialog).getByRole("button", { name: "Cancel import" });
     const replace = within(dialog).getByRole("button", { name: "Replace local records" });
+    expect(cancel).toHaveAccessibleDescription(/Records missing from the file will be removed/);
+    expect(replace).toHaveAccessibleDescription(/Records missing from the file will be removed/);
     expect(cancel).toHaveFocus();
     await user.tab({ shift: true }); expect(replace).toHaveFocus();
     await user.tab(); expect(cancel).toHaveFocus();

@@ -1,10 +1,22 @@
 # Builds and installs an isolated package; never opens the normal app profile.
 # Run from PowerShell: & .\scripts\verify-native.ps1
-param([string]$Repository = (Split-Path -Parent $PSScriptRoot), [switch]$RestoreStress)
+param(
+    [string]$Repository = (Split-Path -Parent $PSScriptRoot),
+    [switch]$RestoreStress,
+    [ValidatePattern('^[0-9a-f]{32}$')][string]$PreviousRunId
+)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repository = [IO.Path]::GetFullPath($Repository)
 Set-Location -LiteralPath $repository
+$version = (Get-Content -Raw -LiteralPath 'package.json' -Encoding UTF8 | ConvertFrom-Json).version
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a numeric Windows package version.' }
+function Assert-VerificationBinary([string]$Path, [string]$ProductName, [string]$PackageVersion) {
+    $info = (Get-Item -LiteralPath $Path).VersionInfo
+    if ($info.ProductName -cne $ProductName -or $info.ProductVersion -cne $PackageVersion) {
+        throw 'The binary does not match the isolated product and package version.'
+    }
+}
 $env:PATH = (Join-Path $env:USERPROFILE '.cargo\bin') + ';' + $env:PATH
 # The existing MSVC toolchain can be present even when rustup shims are absent.
 if (!(Get-Command cargo -ErrorAction SilentlyContinue)) {
@@ -36,22 +48,26 @@ try {
     $buildExit = $LASTEXITCODE
 } finally { $ErrorActionPreference = 'Stop' }
 if ($buildExit -ne 0) { throw 'Isolated package build failed.' }
-$package = Join-Path $repository "src-tauri\target\release\bundle\nsis\$($product)_0.1.0_x64-setup.exe"
+$package = Join-Path $repository "src-tauri\target\release\bundle\nsis\${product}_${version}_x64-setup.exe"
+Assert-VerificationBinary $package $product $version
 try {
     $installer = Start-Process -FilePath $package -ArgumentList @('/S', "/D=$installed") -WindowStyle Hidden -Wait -PassThru
     if ($installer.ExitCode -ne 0) { throw "Installer exited $($installer.ExitCode)." }
     $executable = Join-Path $installed 'ascension.exe'
     if (!(Test-Path -LiteralPath $executable)) { throw 'Installed executable is missing.' }
+    Assert-VerificationBinary $executable $product $version
     Write-Output 'Isolated package built and installed; beginning native lifecycle verification.'
     try {
         $ErrorActionPreference = 'Continue'
         $nativeOptions = @()
         if ($RestoreStress) { $nativeOptions += '--restore-stress' }
+        if ($PreviousRunId) { $nativeOptions += "--previous-run=$PreviousRunId" }
         & node scripts/native-regression.mjs $runRoot @nativeOptions
         $nativeExit = $LASTEXITCODE
     } finally { $ErrorActionPreference = 'Stop' }
     if ($nativeExit -ne 0) { throw 'Installed application regression failed; see the isolated run directory.' }
     @{
+        version = $version
         installer_exit = $installer.ExitCode
         installer_sha256 = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash
         installed_sha256 = (Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { version } from "../package.json";
 import * as api from "./platform/client";
 import type { CommandError, ImportPreview, Objective, Project, Workspace } from "./platform/client";
 import ProgressPanel from "./progress/ProgressPanel";
@@ -320,7 +321,7 @@ function App() {
     <main className="work-shell" inert={!!inbox || !!flow || !!contextLauncher || !!routineLauncher || !!reviewLauncher || identityModal}>
       <header className="app-header">
         <div><p className="eyebrow">Your local workspace</p><h1>Ascension</h1></div>
-        <span className="local-label">Stored on this device</span>
+        <span className="local-label">Stored on this device <span>v{version}</span></span>
       </header>
       {workspace && <nav className="app-navigation" aria-label="Workspace views">
         <button type="button" disabled={worldModal || !!guard || !!preview} className={view === "work" ? "" : "secondary"} aria-current={view === "work" ? "page" : undefined} onClick={() => setView("work")}>Work</button>
@@ -548,9 +549,8 @@ function App() {
       {preview && !guard && (
         <Modal title="Review import" onCancel={() => { if (!busy) setPreview(null); }}>
           <p>File: <strong>{preview.file_name}</strong></p>
-          <p>This replaces all local records with the records in this file. Records missing from the file will be removed. A backup of changed local records is created before replacement.</p>
           <p>Record schema {preview.schema_version}. {preview.warning}</p>
-          <table>
+          <table className="import-counts">
             <caption>Record counts</caption>
             <thead><tr><th scope="col">Records</th><th scope="col">Local</th><th scope="col">Incoming</th></tr></thead>
             <tbody>
@@ -562,14 +562,15 @@ function App() {
               ))}
             </tbody>
           </table>
+          <p id="replacement-warning">This replaces all local records with the records in this file. <strong>Records missing from the file will be removed.</strong> A backup of changed local records is created before replacement.</p>
           {error && (
             <p role="alert" className="modal-error">
               {error.message}{error.code === "conflict" && " Cancel and preview the file again to review the latest local records."}
             </p>
           )}
           <div className="button-row">
-            <button type="button" className="secondary" disabled={busy} onClick={() => setPreview(null)}>Cancel import</button>
-            <button type="button" disabled={busy} onClick={restore}>{busy ? "Restoring..." : "Replace local records"}</button>
+            <button type="button" className="secondary" disabled={busy} aria-describedby="replacement-warning" onClick={() => setPreview(null)}>Cancel import</button>
+            <button type="button" disabled={busy} aria-describedby="replacement-warning" onClick={restore}>{busy ? "Restoring..." : "Replace local records"}</button>
           </div>
         </Modal>
       )}

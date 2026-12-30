@@ -1,5 +1,7 @@
 # Ascension architecture boundaries
 
+[Stage 4.11](STAGE_4_11.md) displays the package version without another command. Only the latest recovery status request may update the panel. Saved workspace generation, recovery inventory and export identity remain separate. The optional verification harness reads only explicitly selected prior synthetic runs and tests a copy under a fresh identifier. The normal identifier, schema and authority boundaries are unchanged. See [ADR-0015](../decisions/ADR-0015-windows-candidate.md).
+
 [Stage 4.10](STAGE_4_10.md) derives Weekly Review in the renderer from the workspace already loaded by Work. It follows the existing local calendar and correction rules. Selecting weeks and paging through recorded activity cannot issue a command, change focus in saved records or create evidence. The current priority order is shown separately because prior orders are unavailable. See [ADR-0014](../decisions/ADR-0014-weekly-review.md).
 
 [Stage 4.9](STAGE_4_9.md) keeps the original inputs for open editors in memory. A refresh can change the saved workspace while a draft remains available to copy. The interface checks for conflicting changes and ignores superseded reads. Only existing Rust commands can commit an edit, restore records or spend credits. See [ADR-0013](../decisions/ADR-0013-draft-safety.md).
