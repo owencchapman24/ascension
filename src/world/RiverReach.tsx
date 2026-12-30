@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as api from "../platform/client";
+import Modal from "../Modal";
 import type { Workspace } from "../platform/client";
 import { BuildingIcon } from "./BuildingArt";
 import { ProvinceMap } from "./ProvinceMap";
@@ -15,12 +16,14 @@ function CapabilityList({ values, label }: { values: Capabilities; label?: strin
   return <dl className="rr-capabilities" aria-label={label ?? "Fictional capabilities"}>{CAPABILITIES.map(key => <div key={key} className={`rr-capability-${key}`}><dt>{title(key)}</dt><dd>{values[key]}</dd></div>)}</dl>;
 }
 function Confirmation({ heading, children, pending, error, onCancel, onConfirm, label }: { heading: string; children: ReactNode; pending: boolean; error: string; onCancel: () => void; onConfirm: () => void; label: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { const previous = document.activeElement as HTMLElement | null; ref.current?.querySelector<HTMLButtonElement>("button")?.focus(); return () => { if (previous?.isConnected) previous.focus(); }; }, []);
-  return <div className="modal-backdrop"><div className="modal rr-confirm" ref={ref} role="dialog" aria-modal="true" aria-label={heading} onKeyDown={event => {
-    if (event.key === "Escape" && !pending) { event.preventDefault(); onCancel(); }
-    if (event.key === "Tab") { const controls = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []); const first = controls[0], last = controls[controls.length - 1]; if (!first) event.preventDefault(); else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); } }
-  }}><h2>{heading}</h2>{children}{error && <p className="field-error" role="alert">{error}</p>}<div className="button-row"><button type="button" className="secondary" disabled={pending} onClick={onCancel}>Keep planning</button><button type="button" disabled={pending} onClick={onConfirm}>{pending ? "Saving…" : label}</button></div></div></div>;
+  return <Modal title={heading} onCancel={() => { if (!pending) onCancel(); }}>
+    <div className="rr-confirm">{children}</div>
+    {error && <p className="field-error" role="alert">{error}</p>}
+    <div className="button-row">
+      <button type="button" className="secondary" data-initial-focus disabled={pending} onClick={onCancel}>Keep planning</button>
+      <button type="button" disabled={pending} onClick={onConfirm}>{pending ? "Saving…" : label}</button>
+    </div>
+  </Modal>;
 }
 
 interface Props { workspace: Workspace; active: boolean; chronicle: boolean; busy: boolean; onWorkspace: (workspace: Workspace) => void; onDirtyChange: (dirty: boolean) => void; onPendingChange: (pending: boolean) => void; workDraftOpen?: boolean; onIdentityModalChange?: (open: boolean) => void; onModalChange: (open: boolean) => void; onReturnToWork: () => void; onChronicle: () => void }
@@ -69,6 +72,10 @@ export default function RiverReach({ workspace, active, chronicle, busy, onWorks
   const queueFundingShortfall = chapter?.queue ? Math.max(0, queueCost - chapter.queue.reserved_bc - (world?.bank.available_bc ?? 0)) : 0;
   const selectedRoute = world?.routes.find(route => route.route === chapter?.selected_route);
   const achieved = !!selectedRoute && CAPABILITIES.every(key => (world?.capabilities[key] ?? 0) >= selectedRoute.requirements[key]);
+  const studyActive = workspace.study.manifests.some(item => item.status === "active");
+  // App can learn about a study before a pending World command or read returns.
+  // Invalidate both replies whether the province is unmounted or kept for a draft.
+  useLayoutEffect(() => () => { ++withheld.current; ++readSequence.current; }, [studyActive]);
   useEffect(() => { onDirtyChange(draftDirty); }, [draftDirty, onDirtyChange]);
   useEffect(() => { onPendingChange(pending); }, [pending, onPendingChange]);
   useEffect(() => { onModalChange(confirmation !== null); }, [confirmation, onModalChange]);
@@ -131,11 +138,31 @@ export default function RiverReach({ workspace, active, chronicle, busy, onWorks
     });
     return () => { cancelled = true; };
   }, [previewKey]);
-  async function run(operation: WorldOperation, exact?: WorldCommandInput) {
-    if (!world || lock.current || disabled) return false;
-    const input: WorldCommandInput = exact ?? (failedIntent && JSON.stringify(failedIntent.operation) === JSON.stringify(operation) ? failedIntent : {
+  // An exact retry preserves the command ID, never a bypass of the current
+  // placement checks, layout editor or spend and ending confirmations.
+  function canSubmit(operation: WorldOperation) {
+    if (!active || studyActive || chronicle || staleDraft) return false;
+    if (operation.kind === "reconfigure") {
+      return draftDirty && preview?.legal && !preview.additional_sites_needed
+        && JSON.stringify(operation.placements) === JSON.stringify(draft);
+    }
+    if (draft) return false;
+    switch (operation.kind) {
+      case "complete_construction": return confirmation === "construction";
+      case "complete_chapter": return confirmation === "ending";
+      case "queue":
+      case "replace_queue":
+        return candidateReady && preview?.placement_legal && operation.building_type === selectedType
+          && operation.reserve_available === reserveAvailable && JSON.stringify(operation.parcels) === JSON.stringify(selectedSites);
+      case "reserve": return !!chapter?.queue && !!world?.bank.available_bc && chapter.queue.reserved_bc < queueCost;
+      default: return true;
+    }
+  }
+  async function run(operation: WorldOperation) {
+    if (!world || lock.current || disabled || !canSubmit(operation)) return false;
+    const input: WorldCommandInput = failedIntent && JSON.stringify(failedIntent.operation) === JSON.stringify(operation) ? failedIntent : {
       command_id: crypto.randomUUID(), schema_version: 1, content_version: "river-reach-v1", chapter_id: chapter?.id ?? null, expected_world_revision: chapter?.revision ?? 0, operation,
-    });
+    };
     ++readSequence.current;
     const gate = withheld.current;
     lock.current = true; setPending(true); setError(""); setNotice("");
@@ -194,7 +221,7 @@ export default function RiverReach({ workspace, active, chronicle, busy, onWorks
   if (!active) return null;
   // A failed read after a confirmed write only needs a new read.
   const visibleError = awaitingSavedView && readError ? "Your change was saved. " + readError : readError || error;
-  const errorPanel = visibleError && <div className="error-banner"><p role="alert">{visibleError}</p><div className="button-row">{!staleDraft && failedIntent && <button type="button" className="secondary" disabled={disabled} onClick={() => void run(failedIntent.operation, failedIntent)}>Retry exact request</button>}<button type="button" className="secondary" disabled={pending || busy} onClick={() => void refresh()}>Reload province</button></div></div>;
+  const errorPanel = visibleError && <div className="error-banner"><p role="alert">{visibleError}</p><div className="button-row">{failedIntent && canSubmit(failedIntent.operation) && <button type="button" className="secondary" disabled={disabled} onClick={() => void run(failedIntent.operation)}>Retry exact request</button>}<button type="button" className="secondary" disabled={pending || busy} onClick={() => void refresh()}>Reload province</button></div></div>;
   if (!world || (awaitingSavedView && !pending)) return <section className="river-reach" aria-label="River Reach"><h2>River Reach</h2>{errorPanel || <p role="status">Reading your saved province…</p>}<button type="button" className="secondary" onClick={onReturnToWork}>Return to Work</button></section>;
   const ending = chapter?.completion;
   if (chronicle) return <section className="river-reach rr-chronicle" aria-labelledby="chronicle-heading"><p className="eyebrow">The Beacon Commonwealth</p><h2 id="chronicle-heading">Chronicle</h2>{errorPanel}{ending ? <>

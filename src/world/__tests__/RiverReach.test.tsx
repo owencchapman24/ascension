@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../platform/client";
 import { id, progressWorkspace, timestamp } from "../../progress/__tests__/fixtures";
+import { studyWorkspace } from "../../study/__tests__/fixtures";
 import RiverReach from "../RiverReach";
 import type { WorldView } from "../types";
 import { commandResult, completeWorld, fundedWorld, queuedWorld, validPreview, world } from "./fixtures";
@@ -145,6 +146,94 @@ describe("River Reach voluntary strategy interface", () => {
     expect(vi.mocked(api.worldCommand).mock.calls[1][0]).toEqual(first);
   });
 
+  it.each([
+    ["Complete construction", "Confirm construction and spend", queuedWorld],
+    ["Review chapter ending", "Commit chapter ending", completeWorld],
+  ] as const)("requires renewed confirmation after cancelling a failed %s", async (review, confirm, value) => {
+    const user = userEvent.setup(); await open(value);
+    const button = (name: string) => screen.getByRole("button", { name });
+    let fail!: (cause: unknown) => void;
+    vi.mocked(api.worldCommand).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    await user.click(button(review));
+    await user.click(button(confirm));
+    expect(screen.getByRole("dialog")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toHaveFocus();
+    await act(async () => fail({ code: "connection_error", message: "Reply lost." }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Reply lost.");
+    expect(button("Keep planning")).toHaveFocus();
+    const first = vi.mocked(api.worldCommand).mock.calls[0][0];
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(button(review)).toHaveFocus());
+    expect(screen.queryByRole("button", { name: "Retry exact request" })).toBeNull();
+    await user.keyboard("{Enter}");
+    expect(button("Keep planning")).toHaveFocus();
+    expect(api.worldCommand).toHaveBeenCalledOnce();
+    await user.tab();
+    expect(button(confirm)).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(vi.mocked(api.worldCommand).mock.calls[1][0]).toEqual(first);
+  });
+
+  it("requires the same previewed parcels and reservation choice before retrying a blueprint", async () => {
+    const user = userEvent.setup(); await open();
+    const button = (name: string) => screen.getByRole("button", { name });
+    await user.click(button("A1"));
+    await waitFor(() => expect(button("Queue construction")).toBeEnabled());
+    vi.mocked(api.worldCommand).mockRejectedValueOnce({ code: "connection_error", message: "Reply lost." });
+    await user.click(button("Queue construction"));
+    expect(await screen.findByRole("button", { name: "Retry exact request" })).toBeEnabled();
+    const reserve = screen.getByLabelText("Reserve available credits when queued");
+    await user.click(reserve);
+    expect(screen.queryByRole("button", { name: "Retry exact request" })).toBeNull();
+    await user.click(reserve);
+    await user.click(button("B1"));
+    expect(screen.queryByRole("button", { name: "Retry exact request" })).toBeNull();
+    let finish!: (value: typeof validPreview) => void;
+    vi.mocked(api.previewWorld).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await user.click(button("A1"));
+    expect(screen.queryByRole("button", { name: "Retry exact request" })).toBeNull();
+    expect(button("Queue construction")).toBeDisabled();
+    await act(async () => finish(validPreview));
+    const retry = button("Retry exact request");
+    retry.focus();
+    expect(retry).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(vi.mocked(api.worldCommand).mock.calls[1][0]).toEqual(vi.mocked(api.worldCommand).mock.calls[0][0]);
+  });
+
+  it("does not let a previous undo retry discard a newer draft", async () => {
+    const user = userEvent.setup();
+    await open({ ...fundedWorld, chapter: { ...fundedWorld.chapter!, previous_layout: [] } });
+    vi.mocked(api.worldCommand).mockRejectedValueOnce({ code: "connection_error", message: "Reply lost." });
+    await user.click(screen.getByRole("button", { name: "Undo last layout" }));
+    expect(await screen.findByRole("button", { name: "Retry exact request" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Reconfigure" }));
+    await user.click(screen.getByRole("button", { name: "Remove Survey Lodge 1" }));
+    expect(screen.queryByRole("button", { name: "Retry exact request" })).toBeNull();
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+    expect(api.worldCommand).toHaveBeenCalledOnce();
+  });
+
+  it("does not let an exact retry bypass a new preview failure", async () => {
+    const user = userEvent.setup(); await open(fundedWorld);
+    await user.click(screen.getByRole("button", { name: "Reconfigure" }));
+    await user.click(screen.getByRole("button", { name: "Remove Survey Lodge 1" }));
+    const save = screen.getByRole("button", { name: "Save free layout" });
+    await waitFor(() => expect(save).toBeEnabled());
+    vi.mocked(api.previewWorld).mockRejectedValueOnce({ code: "connection_error", message: "Preview interrupted." });
+    let fail!: (cause: unknown) => void;
+    vi.mocked(api.worldCommand).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    await user.click(save);
+    await act(async () => fail({ code: "connection_error", message: "Reply lost." }));
+    expect(await screen.findByRole("button", { name: "Retry preview" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry exact request" })).toBeNull();
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Retry preview" }));
+    await user.click(await screen.findByRole("button", { name: "Retry exact request" }));
+    expect(vi.mocked(api.worldCommand).mock.calls[1][0]).toEqual(vi.mocked(api.worldCommand).mock.calls[0][0]);
+  });
+
   it("keeps an edited layout until an explicit discard and never retries a discarded change", async () => {
     const user = userEvent.setup(); await open(fundedWorld);
     await user.click(screen.getByRole("button", { name: "Reconfigure" }));
@@ -267,6 +356,22 @@ describe("River Reach voluntary strategy interface", () => {
     expect(screen.queryByRole("img")).toBeNull();
     expect(onWorkspace).toHaveBeenCalledOnce();
     expect(onWorkspace).toHaveBeenCalledWith(progressWorkspace);
+  });
+
+  it.each(["withheld", "unmounted"])("ignores a delayed command when App has already %s the province", async mode => {
+    vi.mocked(api.loadWorld).mockResolvedValue(queuedWorld);
+    const panel = (blocked: boolean) => <RiverReach workspace={blocked ? studyWorkspace : progressWorkspace}
+      active={!blocked} chronicle={false} busy={false} onWorkspace={onWorkspace} onDirtyChange={onDirtyChange}
+      onPendingChange={onPendingChange} onModalChange={onModalChange} onReturnToWork={onReturnToWork} onChronicle={onChronicle} />;
+    const { rerender, unmount } = render(panel(false));
+    let finish!: (value: Awaited<ReturnType<typeof api.worldCommand>>) => void;
+    vi.mocked(api.worldCommand).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel blueprint" }));
+    if (mode === "withheld") rerender(panel(true));
+    else unmount();
+    await act(async () => finish({ workspace: progressWorkspace, result: commandResult }));
+    expect(onWorkspace).not.toHaveBeenCalled();
+    expect(api.loadWorld).toHaveBeenCalledOnce();
   });
 
   it("requires a fresh review after a failed focus refresh during spend confirmation", async () => {
