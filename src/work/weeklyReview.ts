@@ -31,10 +31,11 @@ export function weeklyReview(workspace: Workspace, start: string, today: string)
     const day = byDay.get(date);
     if (!day) return [];
     let checkpoint = original;
-    let next = corrections.get(checkpoint.id);
-    while (next && localDay(new Date(next.recorded_at)) <= today) {
-      checkpoint = next;
-      next = corrections.get(checkpoint.id);
+    // A clock adjustment can put a later correction before its predecessor.
+    let next = corrections.get(original.id);
+    while (next) {
+      if (localDay(new Date(next.recorded_at)) <= today) checkpoint = next;
+      next = corrections.get(next.id);
     }
     day.checkpoints++;
     const objective = objectives.get(original.objective_id)!;

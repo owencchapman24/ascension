@@ -52,6 +52,17 @@ describe("weekly review", () => {
     expect(weeklyReview(workspace, monday, "2027-01-04").checkpoints[1].checkpoint).toEqual(correction);
   });
 
+  it("finds the latest applicable correction after the device clock moves back", () => {
+    const original = checkpoint(1, new Date(2026, 11, 28));
+    const ahead = checkpoint(2, new Date(2027, 0, 4), original);
+    const corrected = checkpoint(3, new Date(2026, 11, 29), ahead);
+    const workspace = state([original, ahead, corrected]);
+    const review = weeklyReview(workspace, monday, today);
+    expect(review.checkpoints.map(row => row.checkpoint.id)).toEqual([corrected.id]);
+    expect(review.days.map(day => day.checkpoints)).toEqual([1, 0, 0, 0, 0, 0, 0]);
+    expect(weeklyReview(workspace, monday, monday).checkpoints[0].checkpoint).toEqual(original);
+  });
+
   it("indexes only distinct recorded weeks and excludes future entries and corrections", () => {
     const old = checkpoint(1, new Date(2024, 1, 29, 9));
     const next = checkpoint(2, new Date(2026, 11, 31));

@@ -27,7 +27,9 @@ async function start(workspace: Workspace = progressWorkspace) {
   });
   const user = userEvent.setup({ delay: null });
   render(<App />);
-  const launcher = await screen.findByRole("button", { name: "Weekly review" });
+  // Finish the initial backup read before assigning a one-shot command mock.
+  await screen.findByText("Latest automatic recovery copy: available.");
+  const launcher = button("Weekly review");
   return { user, launcher };
 }
 
