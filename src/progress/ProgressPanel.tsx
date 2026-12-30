@@ -7,6 +7,7 @@ interface Props {
   workspace: Workspace;
   objective: Objective;
   busy: boolean;
+  staleDraft?: boolean;
   onMutation: (task: () => Promise<Workspace>, message: string) => Promise<boolean>;
   onDirtyChange: (dirty: boolean) => void;
   onVisitWorld: () => void;
@@ -37,7 +38,7 @@ function AssistanceField({ id, value, onChange }: { id: string; value: Assistanc
     </select></div>;
 }
 
-export default function ProgressPanel({ workspace, objective, busy, onMutation, onDirtyChange, onVisitWorld }: Props) {
+export default function ProgressPanel({ workspace, objective, busy, staleDraft, onMutation, onDirtyChange, onVisitWorld }: Props) {
   const progress = workspace.progress;
   const criteria = progress.criteria.filter((item) => item.parent_id === objective.id);
   const latest = criteria.filter((item) => !criteria.some((other) => other.criterion_lineage_id === item.criterion_lineage_id && other.criterion_version > item.criterion_version));
@@ -98,7 +99,7 @@ export default function ProgressPanel({ workspace, objective, busy, onMutation, 
   }
   async function saveDraft(event: FormEvent) {
     event.preventDefault();
-    if (busy || !mode) return;
+    if (busy || staleDraft || !mode) return;
     setReceipt(null);
     setFormError("");
     const expected_generation = workspace.generation;
@@ -243,7 +244,7 @@ export default function ProgressPanel({ workspace, objective, busy, onMutation, 
           <div className="field"><label htmlFor="correction-reason">Factual correction reason</label><textarea id="correction-reason" rows={3} value={correction.reason} onChange={(event) => setCorrection({ ...correction, reason: event.target.value })} /></div>
           <p>Correction changes the factual record. Reacceptance requires a fresh review and cannot issue the original reward again.</p>
         </>}
-        <div className="button-row"><button type="submit" disabled={busy}>{busy ? "Saving progress..." : mode === "criterion" ? "Save criterion draft" : mode === "evidence" ? "Save evidence" : mode === "review" ? "Save review snapshot" : "Save factual correction"}</button>
+        <div className="button-row"><button type="submit" disabled={busy || staleDraft}>{busy ? "Saving progress..." : mode === "criterion" ? "Save criterion draft" : mode === "evidence" ? "Save evidence" : mode === "review" ? "Save review snapshot" : "Save factual correction"}</button>
           <button type="button" className="secondary" disabled={busy} onClick={closeDraft}>Discard progress draft</button></div>
       </form>}
 
@@ -261,7 +262,7 @@ export default function ProgressPanel({ workspace, objective, busy, onMutation, 
         {snapshot.disposition === "pending" && <>
           <button type="button" disabled={!snapshot.eligible || stale || busy || !!rejectReason} onClick={() => void accept()}>Accept qualifying progress</button>
           <div className="field"><label htmlFor="review-reject-reason">Reason to reject this review (optional)</label><input id="review-reject-reason" value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} /></div>
-          <div className="button-row"><button type="button" className="secondary" disabled={!rejectReason.trim() || busy} onClick={() => void onMutation(() => api.rejectReview({ expected_generation: workspace.generation, snapshot_id: snapshot.id, reason: rejectReason }), "Review rejected. No accomplishment or reward was created.").then((saved) => { if (saved) setRejectReason(""); })}>Reject review</button>
+          <div className="button-row"><button type="button" className="secondary" disabled={!rejectReason.trim() || busy || staleDraft} onClick={() => void onMutation(() => api.rejectReview({ expected_generation: workspace.generation, snapshot_id: snapshot.id, reason: rejectReason }), "Review rejected. No accomplishment or reward was created.").then((saved) => { if (saved) setRejectReason(""); })}>Reject review</button>
             <button type="button" className="secondary" disabled={busy} onClick={() => setRejectReason("")}>Leave pending</button></div>
         </>}
         {snapshot.rejection_reason && <p>Rejection reason: {snapshot.rejection_reason}</p>}

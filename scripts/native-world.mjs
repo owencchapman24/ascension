@@ -9,6 +9,7 @@ import path from 'node:path';
 import { dropEmptyInbox } from './native-inbox.mjs';
 import { historicalStressSource } from './native-restore-stress.mjs';
 import { verifyJournal } from './native-identity.mjs';
+import { verifyLayoutConflict } from './native-usability.mjs';
 
 const contentVersion = 'river-reach-v1';
 const causeway = () => [
@@ -459,6 +460,8 @@ export async function verifyWorld(h) {
   await evaluate("document.querySelector('.rr-chronicle .rr-map').scrollIntoView({block:'center'})");
   await screenshot('river-reach-river-compact-fullmap-native.png');
   checks.push('Installed River Compact independently completes with two adjacent Embassies and a Grand Archive, 0/5/10 capabilities, unchanged issuance/study history, and the same original ending after restart');
+
+  await verifyLayoutConflict({ ...h, shot: screenshot }, () => transact({ kind: 'reconfigure', placements: mesh() }));
 
   // Also exercise one complete profile containing the frozen historical study
   // graph and a finished province together. The low-wallet exercise above must

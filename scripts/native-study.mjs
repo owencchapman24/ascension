@@ -86,6 +86,17 @@ export async function verifyStudy(h) {
   checks.push('Installed populated Stage 3b schema-v3 migration preserves exact accepted/corrected authority history and four BC, creates coherent v3 backup, enrolls nobody');
 
   await openSummary('Work opportunities'); await openSummary('Schedules and optional studies');
+  await input('epoch-label', 'Temporary schedule');
+  await until(() => evaluate(`(() => {
+    const discard = Array.from(document.querySelectorAll('.study-settings button'))
+      .find(e => e.textContent === 'Discard schedule draft');
+    discard?.focus();
+    return document.activeElement === discard;
+  })()`), 'keyboard focus on schedule discard');
+  await h.key('Enter', 'Enter', 13);
+  await until(() => evaluate("document.activeElement.id === 'epoch-label' && document.activeElement.value === ''"), 'discard restores empty schedule label and focus');
+  assert.deepEqual(await workspace(), migrated);
+  checks.push('Discarding a schedule draft with Enter restores focus to its empty label and leaves every saved record unchanged.');
   await input('epoch-label','Synthetic ordinary routine');await clickButton('Save schedule epoch');await notice('Schedule epoch saved');
   await clickButton('Configure E00');await notice('E00 configured');
   await clickButton('Review E00 lifecycle');await clickButton('Begin E00 feasibility logging');await notice('E00 is now active');

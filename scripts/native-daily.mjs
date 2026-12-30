@@ -8,6 +8,7 @@ import { verifyFlow } from './native-flow.mjs';
 import { verifyHandoff } from './native-handoff.mjs';
 import { verifyRoutines } from './native-routines.mjs';
 import { verifyIdentity, verifyRestoredIdentity } from './native-identity.mjs';
+import { verifyDraftNavigation } from './native-usability.mjs';
 
 export async function verifyDaily(h) {
   const { evaluate, clientSend, clickButton, typeAt, workspace, until, notice, root,
@@ -156,6 +157,7 @@ export async function verifyDaily(h) {
   await keyboard('Save where I stopped');await evaluate("document.querySelector('.checkpoint-editor').scrollIntoView({block:'start'})");await shot('daily-checkpoint.png');await clickButton('Discard checkpoint draft');
   checks.push('Installed Work stays first at normal and narrow window sizes without horizontal overflow; checkpoint/support are keyboard operable; checkpoint flow exercised with reduced-motion preference enabled (no screen-reader audit claimed)');
 
+  await verifyDraftNavigation({ ...h, keyboard, input, shot });
   const beforeInbox=await exportFile('daily-before-inbox.json');
   const unsafe={...beforeInbox,schema_version:4};delete unsafe.daily;delete unsafe.inbox;delete unsafe.flow;delete unsafe.routines;delete unsafe.identity;
   const unsafePath=path.join(root,'daily-unsafe-v4.json');await writeFile(unsafePath,JSON.stringify(unsafe));

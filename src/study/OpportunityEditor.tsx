@@ -10,11 +10,12 @@ interface Props {
   epochs: { id: string; label: string }[];
   manifests: { id: string; phase: api.StudyPhase; status: api.StudyStatus; epoch_id: string }[];
   busy: boolean;
+  stale?: boolean;
   onMutation: StudyMutation;
   onClose: () => void;
 }
 
-export default function OpportunityEditor({ workspace, objective, epochs, manifests, busy, onMutation, onClose }: Props) {
+export default function OpportunityEditor({ workspace, objective, epochs, manifests, busy, stale, onMutation, onClose }: Props) {
   const action = workspace.actions.find((item) => item.objective_id === objective.id);
   const [originalAction] = useState(() => savedActionVersion(workspace, objective.id));
   const actionChanged = !action || savedActionVersion(workspace, objective.id) !== originalAction;
@@ -29,7 +30,7 @@ export default function OpportunityEditor({ workspace, objective, epochs, manife
   function invalid(message: string, field: string) { setError(message); document.getElementById(field)?.focus(); }
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (busy || actionChanged) return;
+    if (busy || stale || actionChanged) return;
     const cue_at = utcDateTime(draft.cue);
     if (!draft.meaningful_start.trim()) return invalid("Describe observable work that will count as a meaningful start.", "opportunity-start");
     if (!cue_at || Date.parse(cue_at) <= Date.now()) return invalid("Choose a future work time so this opportunity is declared prospectively.", "opportunity-cue");
@@ -82,6 +83,6 @@ export default function OpportunityEditor({ workspace, objective, epochs, manife
       <StudyField id="opportunity-context" label="Energy or support context (optional)" hint="A personal note, not a clinical measure. Low motivation does not automatically make an opportunity ineligible."><input id="opportunity-context" maxLength={2000} value={draft.context} onChange={(event) => setDraft({ ...draft, context: event.target.value })} /></StudyField>
     </details></>}
     <button type="button" className="text-button small" onClick={() => { setAdvanced(!advanced); queueMicrotask(() => document.getElementById("opportunity-start")?.focus()); }}>{advanced ? "Use ordinary planning" : "Advanced schedule and study options"}</button>
-    <div className="button-row"><button type="submit" disabled={busy || actionChanged}>Confirm opportunity</button><button type="button" className="secondary" disabled={busy} onClick={onClose}>Discard opportunity draft</button></div>
+    <div className="button-row"><button type="submit" disabled={busy || stale || actionChanged}>Confirm opportunity</button><button type="button" className="secondary" disabled={busy} onClick={onClose}>Discard opportunity draft</button></div>
   </form>;
 }

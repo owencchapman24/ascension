@@ -534,7 +534,7 @@ try {
   await verifyProgress({evaluate,clientSend:(...args)=>client.send(...args),clickButton,typeAt,workspace,until,notice,root,recordSet,exportFile,restoreFile,
     nativeDialog,ready,closeApplication,launch,checks,emptyProgress});
   await verifyStudy({evaluate,clientSend:(...args)=>client.send(...args),clickButton,typeAt,workspace,until,notice,root,exportFile,previewFile,
-    nativeDialog,ready,closeApplication,launch,checks});
+    nativeDialog,ready,closeApplication,launch,checks,key});
   await verifyWorld({evaluate,clientSend:(...args)=>client.send(...args),clickButton,typeAt,workspace,until,notice,root,exportFile,previewFile,
     nativeDialog,ready,closeApplication,launch,checks,key,resizeWindow});
   await verifyDaily({evaluate,clientSend:(...args)=>client.send(...args),clickButton,typeAt,workspace,until,notice,root,exportFile,previewFile,durableView,

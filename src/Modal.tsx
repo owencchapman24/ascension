@@ -1,39 +1,54 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+
+function available(element: HTMLElement) {
+  return !element.matches(":disabled, input[type=hidden]") && !element.closest("[hidden], [inert], details:not([open])");
+}
+
+function tabStops(dialog: HTMLElement) {
+  return Array.from(dialog.querySelectorAll<HTMLElement>("button, input, select, textarea, a[href], [tabindex]"))
+    .filter(element => element.tabIndex >= 0 && available(element));
+}
 
 export default function Modal({ title, children, onCancel, launcher }: {
   title: string; children: ReactNode; onCancel: () => void; launcher?: HTMLElement;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const previousTitle = useRef<string | null>(null);
+  useLayoutEffect(() => {
     const previous = launcher ?? document.activeElement as HTMLElement | null;
     return () => queueMicrotask(() => {
-      const nextDialog = document.querySelector<HTMLElement>("[role=dialog]");
-      const editorInput = Array.from(document.querySelectorAll<HTMLElement>(".editor-panel input, .editor-panel textarea, .progress-editor input, .progress-editor textarea, .progress-editor select, .checkpoint-editor textarea, .checkpoint-editor input, .study-editor[data-active-draft=true] input, .study-editor[data-active-draft=true] textarea, .study-editor[data-active-draft=true] select")).find((element) => !element.closest("[hidden], details:not([open])"));
-      if (nextDialog) {
-        nextDialog.querySelector<HTMLElement>("[data-initial-focus]:not(:disabled)")?.focus();
-        if (!nextDialog.contains(document.activeElement)) nextDialog.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
-      } else if (editorInput && !editorInput.matches(":disabled")) {
-        editorInput.focus();
-      } else if (previous?.isConnected && !previous.matches(":disabled")) {
-        previous.focus();
-      } else {
-        (document.querySelector<HTMLElement>(".editor-panel input, .editor-panel textarea, .progress-editor input, .progress-editor textarea, .progress-editor select")
-          ?? document.getElementById("work-heading"))?.focus();
-      }
+      // A replacement dialog sets its own focus, including a safe Cancel action.
+      if (document.querySelector("[role=dialog]")) return;
+      const editorInput = Array.from(document.querySelectorAll<HTMLElement>(
+        ":is(.editor-panel, .progress-editor, .checkpoint-editor, .study-editor[data-active-draft=true]) :is(input, textarea, select)",
+      )).find(available);
+      const origin = previous?.isConnected && previous !== document.body && available(previous) ? previous : null;
+      (editorInput ?? origin ?? document.getElementById("work-heading"))?.focus();
     });
   }, [launcher]);
-  useEffect(() => {
-    const target = ref.current?.querySelector<HTMLElement>("[data-initial-focus]:not(:disabled)") ?? ref.current?.querySelector<HTMLElement>("button:not(:disabled)");
-    target?.focus();
-  }, [title]);
-  return <div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true" aria-label={title} ref={ref} onKeyDown={(event) => {
-    if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); onCancel(); }
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    const active = document.activeElement;
+    const changed = previousTitle.current !== title;
+    previousTitle.current = title;
+    if (!changed && active instanceof HTMLElement && active !== dialog && dialog.contains(active) && available(active)) return;
+    // A save may temporarily disable every action or remove the focused row.
+    const controls = tabStops(dialog);
+    const target = controls.find(element => element.hasAttribute("data-initial-focus"))
+      ?? controls.find(element => element instanceof HTMLButtonElement) ?? controls[0] ?? dialog;
+    target.focus();
+  });
+  return <div className="modal-backdrop"><div className="modal" role="dialog" tabIndex={-1} aria-modal="true" aria-label={title} ref={ref} onKeyDown={(event) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+    if (event.key === "Escape") { event.preventDefault(); onCancel(); }
     if (event.key === "Tab") {
-      const controls = Array.from(ref.current?.querySelectorAll<HTMLElement>(":is(button,input,select,textarea):not(:disabled)") ?? []);
-      if (!controls.length) event.preventDefault();
-      const first = controls[0]; const last = controls[controls.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      const controls = tabStops(event.currentTarget);
+      // A programmatically focused history row can be past the final tab stop.
+      const direction = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+      const active = document.activeElement;
+      if (active && controls.some(element => active.compareDocumentPosition(element) & direction)) return;
+      event.preventDefault();
+      (event.shiftKey ? controls[controls.length - 1] : controls[0])?.focus();
     }
   }}><h2>{title}</h2>{children}</div></div>;
 }

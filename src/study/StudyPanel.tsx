@@ -10,8 +10,8 @@ import { useVisible } from "./useVisible";
 
 export const outcomeLabels: Record<api.OutcomeState, string> = { pending: "Pending", observed_start: "Observed start", observed_nonstart: "Observed nonstart", missing: "Missing / unknown" };
 type Editor = { kind: "plan" } | { kind: "outcome"; id: string } | { kind: "burden" } | { kind: "reflection" } | { kind: "deviation"; id: string };
-interface Props { workspace: api.Workspace; objective?: api.Objective; busy: boolean; onMutation: StudyMutation; onDirtyChange: (dirty: boolean) => void }
-export default function StudyPanel({ workspace, objective, busy, onMutation, onDirtyChange }: Props) {
+interface Props { workspace: api.Workspace; draftWorkspace?: api.Workspace; layoutDirty?: boolean; objective?: api.Objective; busy: boolean; onMutation: StudyMutation; onDirtyChange: (dirty: boolean) => void }
+export default function StudyPanel({ workspace, draftWorkspace, layoutDirty, objective, busy, onMutation, onDirtyChange }: Props) {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [historyExpanded, setHistoryExpanded] = useState(false);
@@ -26,9 +26,13 @@ export default function StudyPanel({ workspace, objective, busy, onMutation, onD
   const formRef = useRef<HTMLFormElement>(null);
   const cueRef = useRef<HTMLDivElement>(null);
   const cueAttempts = useRef(new Set<string>());
+  // A stale editor keeps its original choices. Cues, history and reports always use live records.
+  const source = draftWorkspace ?? workspace;
+  const stale = !!draftWorkspace;
   const study = workspace.study;
   const sorted = [...study.opportunities].sort((a, b) => b.cue_at.localeCompare(a.cue_at));
-  const selected = editor?.kind === "outcome" ? study.opportunities.find((item) => item.id === editor.id) : undefined;
+  const draftOpportunities = stale ? [...source.study.opportunities].sort((a, b) => b.cue_at.localeCompare(a.cue_at)) : sorted;
+  const selected = editor?.kind === "outcome" ? source.study.opportunities.find((item) => item.id === editor.id) : undefined;
   const current = sorted.find((item) => item.eligible && Date.parse(item.cue_at) <= Date.now() && Date.now() < Date.parse(item.cue_at) + item.window_seconds * 1000);
   const activeManifest = study.manifests.find((item) => item.status === "active");
   const cueVisible = useVisible(cueRef, !!current);
@@ -42,7 +46,7 @@ export default function StudyPanel({ workspace, objective, busy, onMutation, onD
   function open(next: Editor) { setEditor(next); setText(""); setMinutes(""); setError(""); setOpportunityId(""); }
   function close() { setEditor(null); setError(""); setText(""); }
   async function saveSupplement(event: FormEvent) {
-    event.preventDefault(); if (!editor) return;
+    event.preventDefault(); if (!editor || busy || stale) return;
     if (editor.kind !== "burden" && !text.trim()) { setError("Add a short factual note before saving."); document.getElementById("study-extra-note")?.focus(); return; }
     if (editor.kind === "burden" && (!minutes || !Number.isInteger(Number(minutes)) || Number(minutes) < 0 || Number(minutes) > 1440)) { setError("Estimate 0–1440 whole minutes, without double-counting another category."); document.getElementById("study-burden-minutes")?.focus(); return; }
     const saved = await onMutation(() => editor.kind === "burden" ? api.recordStudyBurden({ expected_generation: workspace.generation, opportunity_id: optionalText(opportunityId), category, minutes: Number(minutes), note: optionalText(text) })
@@ -56,22 +60,22 @@ export default function StudyPanel({ workspace, objective, busy, onMutation, onD
       <p>Declare realistic work occasions and record starts, nonstarts, or uncertainty. The saved action above remains available without tracking.</p>
       {!editor && <div className="button-row"><button type="button" className="secondary" disabled={!objective || !workspace.actions.some((item) => item.objective_id === objective.id) || settingsDirty} onClick={() => open({ kind: "plan" })}>Plan an opportunity</button>
         <button type="button" className="secondary" disabled={settingsDirty} onClick={() => open({ kind: "burden" })}>Optional time estimate</button><button type="button" className="secondary" disabled={settingsDirty} onClick={() => open({ kind: "reflection" })}>Optional weekly reflection</button></div>}
-      {editor?.kind === "plan" && objective && <OpportunityEditor workspace={workspace} objective={objective} epochs={study.epochs} manifests={study.manifests} busy={busy} onMutation={onMutation} onClose={close} />}
-      {selected && <OutcomeEditor workspace={workspace} opportunity={selected} correcting={!!latestOutcome(study, selected.id)} busy={busy} onMutation={onMutation} onClose={close} />}
+      {editor?.kind === "plan" && objective && <OpportunityEditor workspace={source} objective={objective} epochs={source.study.epochs} manifests={source.study.manifests} stale={stale} busy={busy} onMutation={onMutation} onClose={close} />}
+      {selected && <OutcomeEditor workspace={source} opportunity={selected} correcting={!!latestOutcome(source.study, selected.id)} stale={stale} busy={busy} onMutation={onMutation} onClose={close} />}
       {editor && ["burden", "reflection", "deviation"].includes(editor.kind) && <form className="study-editor" data-active-draft="true" ref={formRef} onSubmit={(event) => void saveSupplement(event)} noValidate>
         <h3>{editor.kind === "burden" ? "Optional time estimate" : editor.kind === "deviation" ? "Record changed circumstances" : "Optional weekly reflection"}</h3><p className="draft-label">Unsaved draft</p>
         {error && <p role="alert" className="field-error">{error}</p>}
         {editor.kind === "burden" ? <>
           <p>Estimate time spent on this activity alone. Exclude minutes already recorded under another category. Useful work is separate from managing the app.</p>
-          <StudyField id="study-burden-opportunity" label="Related opportunity (optional)"><select id="study-burden-opportunity" value={opportunityId} onChange={(event) => setOpportunityId(event.target.value)}><option value="">General administration — not a capture-time estimate</option>{sorted.map((item) => <option key={item.id} value={item.id}>{displayTime(item.cue_at)} · {item.action_snapshot.slice(0, 60)}</option>)}</select></StudyField>
+          <StudyField id="study-burden-opportunity" label="Related opportunity (optional)"><select id="study-burden-opportunity" value={opportunityId} onChange={(event) => setOpportunityId(event.target.value)}><option value="">General administration — not a capture-time estimate</option>{draftOpportunities.map((item) => <option key={item.id} value={item.id}>{displayTime(item.cue_at)} · {item.action_snapshot.slice(0, 60)}</option>)}</select></StudyField>
           <StudyField id="study-burden-category" label="Time category"><select id="study-burden-category" value={category} onChange={(event) => setCategory(event.target.value as api.BurdenCategory)}>{([ ["planning", "Planning"], ["logging", "Outcome logging"], ["review", "Progress review"], ["game", "Construction inspection"], ["correction", "Corrections or rework"], ["other", "Other administration"], ["useful_work", "Useful real-world work"] ] as const).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></StudyField>
           <StudyField id="study-burden-minutes" label="Estimated exclusive minutes"><input id="study-burden-minutes" type="number" min={0} max={1440} step={1} value={minutes} onChange={(event) => setMinutes(event.target.value)} /></StudyField>
         </> : editor.kind === "reflection" ? <p>Optional prompts: usefulness, enjoyment, pressure, fatigue, work or sleep displacement. Personal self-report, not a clinical measure. Aim for no more than five minutes; no daily survey is required.</p>
           : <p>Record a disruption, emergency, changed goal, or override. The original eligibility, assignment, action, and denominator remain intact.</p>}
         <StudyField id="study-extra-note" label={editor.kind === "burden" ? "Estimate note (optional)" : "Short factual note"}><textarea id="study-extra-note" rows={3} maxLength={2000} value={text} onChange={(event) => setText(event.target.value)} /></StudyField>
-        <div className="button-row"><button type="submit" disabled={busy}>Save optional context</button><button type="button" className="secondary" onClick={close}>Discard context draft</button></div>
+        <div className="button-row"><button type="submit" disabled={busy || stale}>Save optional context</button><button type="button" className="secondary" onClick={close}>Discard context draft</button></div>
       </form>}
-      {!editor && <StudySettings workspace={workspace} epochs={study.epochs} manifests={study.manifests} busy={busy} onMutation={onMutation} onDirtyChange={setSettingsDirty} />}
+      {!editor && <StudySettings workspace={source} stale={stale} layoutDirty={layoutDirty} busy={busy} onMutation={onMutation} onDirtyChange={setSettingsDirty} />}
       <details className="opportunity-history" onToggle={(event) => { if (event.target === event.currentTarget) setHistoryExpanded(event.currentTarget.open); }}><summary>Opportunity history · {sorted.length} planned</summary>
         {historyExpanded && (sorted.length === 0 ? <p>No opportunities planned. Nothing is required each day.</p> : <><ol>{sorted.slice(0, historyLimit).map((item) => {
           const latest = latestOutcome(study, item.id); const assignment = study.assignments.find((record) => record.opportunity_id === item.id);
