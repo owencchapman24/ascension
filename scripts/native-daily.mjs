@@ -9,6 +9,7 @@ import { verifyHandoff } from './native-handoff.mjs';
 import { verifyRoutines } from './native-routines.mjs';
 import { verifyIdentity, verifyRestoredIdentity } from './native-identity.mjs';
 import { verifyDraftNavigation } from './native-usability.mjs';
+import { verifyEmptyWeeklyReview, verifyWeeklyReview } from './native-weekly-review.mjs';
 
 export async function verifyDaily(h) {
   const { evaluate, clientSend, clickButton, typeAt, workspace, until, notice, root,
@@ -173,12 +174,14 @@ export async function verifyDaily(h) {
   await verifyHandoff({ ...h, keyboard, input, shot }, beforeRoutines);
   const beforeIdentity = await verifyRoutines({ ...h, keyboard, input, shot }, beforeRoutines, timed);
   const { full, ids } = await verifyIdentity({ ...h, keyboard, input, shot }, beforeIdentity, timed);
+  await verifyWeeklyReview({ ...h, keyboard, shot });
 
   // A distinct fresh disposable profile verifies setup-free ordinary planning and
   // failed protection independently of the already-completed daily snapshot.
   await closeApplication();await until(async()=>{await rename(profile,path.join(root,'daily-original-profile'));return true;},'closed original disposable profile released');await mkdir(profile);
   await writeFile(backupsRoot,'Synthetic unavailable backup destination');
   await launch();
+  await verifyEmptyWeeklyReview({ ...h, keyboard });
   await verifyFirstCapture(h);
   let w=await workspace();w=await change('create_project',{title:'Synthetic ordinary work'});
   w=await change('create_objective',{project_id:w.projects[0].id,title:'Document one synthetic example',criterion:'The example records input and output.'});
@@ -240,6 +243,7 @@ export async function verifyDaily(h) {
   await timed('snapshot_restore_ipc',()=>invoke('restore_import',{token:preview.token,expected_generation:preview.generation}));await refresh();
   await exactExport(full,'daily-snapshot-recovered.json');
   await closeApplication();await launch();await exactExport(full,'daily-snapshot-reopened.json');
+  await verifyWeeklyReview({ ...h, keyboard, shot }, true);
   await verifyRestoredIdentity({ ...h, keyboard }, ids);
   await verifyInboxReplay(h);
   assert.deepEqual((await workspace()).world,full.world);
