@@ -119,4 +119,38 @@ describe("organization and recovery controls", () => {
     render(<BackupPanel generation={id(99)} busy={false} onPreview={vi.fn()} onExport={vi.fn()} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("The new recovery copy could not be saved"); expect(screen.getByText("Verified recovery copies: 3. Latest verified date: 2026-10-20.")).toBeVisible();
   });
+  it("withdraws stale recovery assurances on a read failure and distinguishes a snapshot from the latest export", async () => {
+    const props = { busy: false, onPreview: vi.fn(), onExport: vi.fn() };
+    vi.mocked(api.backupStatus).mockResolvedValueOnce({ state: "ready", latest_successful_day: "2026-10-20", snapshot_count: 3, warning: null })
+      .mockRejectedValueOnce(new Error("Synthetic read failure"));
+    const view = render(<BackupPanel {...props} generation={id(99)} />);
+    expect(await screen.findByText(/Latest automatic recovery copy/)).toBeVisible();
+    view.rerender(<BackupPanel {...props} generation={id(100)} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify the current recovery status");
+    expect(screen.queryByText(/2026-10-20/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Export recovery copy" })).toHaveAccessibleDescription(/later edits.*Export records/);
+    expect(screen.getByRole("button", { name: "Preview recovery" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Check recovery now" })).toBeEnabled();
+    expect(props.onExport).not.toHaveBeenCalled();
+    expect(props.onPreview).not.toHaveBeenCalled();
+  });
+  it("blocks duplicate retries and ignores a late reply from before a workspace change", async () => {
+    const props = { busy: false, onPreview: vi.fn(), onExport: vi.fn() };
+    const user = userEvent.setup();
+    vi.mocked(api.backupStatus).mockResolvedValueOnce({ state: "idle", latest_successful_day: null, snapshot_count: 0, warning: null })
+      .mockResolvedValueOnce({ state: "warning", latest_successful_day: null, snapshot_count: 0, warning: "No verified copy." });
+    let finish!: (status: api.BackupStatus) => void;
+    vi.mocked(api.retryBackup).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const view = render(<BackupPanel {...props} generation={id(99)} />);
+    await screen.findByText("Automatic recovery will run after saved work.");
+    const retry = screen.getByRole("button", { name: "Check recovery now" });
+    await user.click(retry);
+    expect(retry).toBeDisabled();
+    view.rerender(<BackupPanel {...props} generation={id(100)} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("No verified copy.");
+    await act(async () => finish({ state: "ready", latest_successful_day: "2026-10-20", snapshot_count: 1, warning: null }));
+    expect(screen.getByRole("alert")).toHaveTextContent("No verified copy.");
+    expect(retry).toBeEnabled();
+    expect(api.retryBackup).toHaveBeenCalledTimes(1);
+  });
 });

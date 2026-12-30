@@ -24,7 +24,7 @@ h3 { font-size: 1.15rem; line-height: 1.5; margin: 0 0 12px; }
 p { margin: 0 0 16px; }
 .work-shell { max-width: 1020px; margin: 0 auto; padding: 36px 32px; }
 .app-header, .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.app-header { margin-bottom: 32px; }
+.app-header { margin-bottom: 32px; flex-wrap: wrap; }
 .app-navigation { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
 .app-navigation button { min-width: 92px; }
 .draft-bar {
@@ -53,7 +53,10 @@ p { margin: 0 0 16px; }
 .section-heading h2 { margin-bottom: 0; }
 .eyebrow, .muted { color: #4b6368; }
 .eyebrow { font-size: 0.875rem; margin: 0 0 4px; }
-.local-label { font-size: 0.8rem; color: #4b6368; }
+.local-label { font-size: 0.875rem; color: #4b6368; text-align: right; }
+.local-label span { display: block; }
+.work-panel, .editor-panel, .notice, .import-counts { overflow-wrap: anywhere; }
+.saved-action h3:focus-visible { outline: 3px solid #1d7189; outline-offset: 3px; }
 .workspace-controls { border: 0; padding: 0; margin: 0; min-width: 0; }
 .chooser { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 28px; }
 .chooser-field { min-width: 0; }
