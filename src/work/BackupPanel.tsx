@@ -32,7 +32,7 @@ export default function BackupPanel({ generation, busy, onPreview, onExport }: {
   return <section className="backup-panel" aria-label="Local recovery status"><h3>Local recovery</h3>
     {!error && <p role="status">{checking ? "Checking local recovery in the background…" : status?.state === "ready" ? `Latest automatic recovery copy: ${status.latest_successful_day ?? "available"}.` : status?.state === "warning" ? "Automatic recovery needs attention. Your saved work remains available." : "Automatic recovery will run after saved work."}</p>}
     {(error || status?.warning) && <p role="alert" className="field-error">{error || status?.warning}</p>}
-    {status?.latest_successful_day && <p className="muted">Verified recovery copies: {status.snapshot_count}. Latest verified date: {status.latest_successful_day}.</p>}
+    {!checking && status?.latest_successful_day && <p className="muted">Verified recovery copies: {status.snapshot_count}. Latest verified date: {status.latest_successful_day}.</p>}
     <p id="recovery-scope" className="muted">A daily recovery copy may omit later edits from the same day. For your latest saved work, use <strong>Export records</strong> and keep a private copy off this device.</p>
     <div className="button-row">
       <button type="button" className="secondary small" disabled={busy || checking} onClick={() => void check(true)}>Check recovery now</button>

@@ -134,6 +134,22 @@ describe("organization and recovery controls", () => {
     expect(props.onExport).not.toHaveBeenCalled();
     expect(props.onPreview).not.toHaveBeenCalled();
   });
+  it("keeps cached counts and dates hidden until a recovery retry finishes", async () => {
+    vi.mocked(api.backupStatus).mockRejectedValueOnce(new Error("Synthetic read failure"));
+    vi.mocked(api.retryBackup).mockResolvedValueOnce({ state: "running", latest_successful_day: "2026-10-20", snapshot_count: 3, warning: null });
+    render(<BackupPanel generation={id(99)} busy={false} onPreview={vi.fn()} onExport={vi.fn()} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => screen.getByRole("button", { name: "Check recovery now" }).click());
+      expect(screen.getByRole("status")).toHaveTextContent("Checking local recovery");
+      expect(screen.queryByText(/Verified recovery copies|2026-10-20/)).toBeNull();
+      vi.mocked(api.backupStatus).mockResolvedValueOnce({ state: "warning", latest_successful_day: "2026-10-19", snapshot_count: 1, warning: "Only one copy verified." });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(screen.getByRole("alert")).toHaveTextContent("Only one copy verified.");
+      expect(screen.getByText("Verified recovery copies: 1. Latest verified date: 2026-10-19.")).toBeVisible();
+    } finally { vi.useRealTimers(); }
+  });
   it("blocks duplicate retries and ignores a late reply from before a workspace change", async () => {
     const props = { busy: false, onPreview: vi.fn(), onExport: vi.fn() };
     const user = userEvent.setup();
