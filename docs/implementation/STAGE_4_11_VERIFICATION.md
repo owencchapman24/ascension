@@ -8,7 +8,7 @@
 | --- | --- |
 | `npm.cmd run typecheck` | Both TypeScript projects passed |
 | `npm.cmd run build` | Production build passed with 69 modules |
-| `npm.cmd test` | 301 passed across 21 files |
+| `npm.cmd test` | 302 passed across 21 files |
 | `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check` | Passed |
 | `cargo test --manifest-path src-tauri/Cargo.toml --locked --offline -- --test-threads=1` | 247 passed, four optional benchmarks ignored |
 | `cargo clippy --manifest-path src-tauri/Cargo.toml --locked --offline --all-targets -- -D warnings` | Passed |
@@ -28,9 +28,11 @@ Cargo used a single build job. Storage tests used temporary SQLite files and dis
 
 The first full UI run passed 300 of 301 tests. A background refresh test dispatched two focus events before it could reliably observe the subscription. It now flushes the initial render, checks that all three reads occurred and verifies the newer selection both before and after the delayed response. The full rerun and a separate UTC run each passed all 301 tests.
 
+During review, a regression test reproduced a retry showing three cached recovery copies while verification was still running. The panel now hides the count and date until the check finishes. The test confirms that a final warning can still show the one copy that passed verification. All 302 tests passed in UTC after this change.
+
 ## Windows verification procedure
 
-The candidate application source is `4116eeb`. Commit `388982a` changes only the native file dialog helper. No Rust application code, database migrations, exchange contracts, permissions, dependency versions or Actions workflows changed.
+The candidate application source is `df3e314`, including the recovery retry fix. No Rust application code, database migrations, exchange contracts, permissions, dependency versions or Actions workflows changed.
 
 For a build with a retained earlier synthetic stress run, set `$previousRunId` to its 32 hexadecimal digits. The verification script creates another product and a fresh isolated profile. The standard package command builds without installing.
 
@@ -53,14 +55,16 @@ The first installed run matched the earlier export on open. After restart, the W
 
 The first standard build compiled the application. Windows returned error 623 when launching `makensis.exe` in the sandbox. The same locked offline command was retried outside the sandbox.
 
+The sandbox also blocked two tests from creating temporary Windows directory junctions during the review rerun. Both passed as part of the full offline Rust suite outside the sandbox. The installer and isolated verification results below come from the rebuilt candidate after the recovery retry fix.
+
 ## Standard candidate
 
-The retry produced the x64 NSIS installer. Windows reported product `Ascension`, version `0.2.0` and Authenticode status `NotSigned` for both files. The installer copy prepared for local review matched the build output. Neither the standard installer nor the standard application was run.
+The locked offline build produced the x64 NSIS installer. Windows reported product `Ascension`, version `0.2.0` and Authenticode status `NotSigned` for both files. The installer copy prepared for local review matched the build output. Neither the standard installer nor the standard application was run.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `Ascension_0.2.0_x64-setup.exe` | 3,144,139 | `0D7D709FA94FDBF5D27A0E3CCAB33D5444EAA3F932EB88EAC54DBACA3E65DF06` |
-| `ascension.exe` | 9,665,536 | `3791D3A888A37370CDDE6B9C5947EA1CB004805C10F9EF64645F0F09C73F7AE5` |
+| `Ascension_0.2.0_x64-setup.exe` | 3,143,396 | `6E2620D226C312A3F59A7781073D4324B9088BFFB2D92082EAFF9AA959DA0012` |
+| `ascension.exe` | 9,665,536 | `F867E322D4F510082366E7E62F1C051969A3543C875F90C0A8D82F9B91AE1758` |
 
 ## Isolated installed run
 
@@ -70,17 +74,17 @@ At a 640 × 600 WebView viewport with root text enlarged to 150%, the installed 
 
 The complete run passed 166 installed checks, including 131 before the extended restore scenarios. There were 66 launches reaching Work and 137 native file dialog interactions. Each of the 66 WebView2 checks reached a loopback control online, blocked it offline and reloaded the same workspace. The installer hash matched the package report. Cleanup removed the test executable.
 
-An independent comparison matched each export pair across the Inbox, Project Flow, routines and identity migrations. For the new 239,950-byte synthetic workspace, six exports matched exactly across a second profile, snapshot recovery and restart, corrupt and empty primary recovery and the final reopened workspace.
+An independent comparison matched each export pair across the Inbox, Project Flow, routines and identity migrations. For the new 239,281-byte synthetic workspace, six exports matched exactly across a second profile, snapshot recovery and restart, corrupt and empty primary recovery and the final reopened workspace.
 
 All 17 extended restore attempts had diagnostics. Twelve fresh profiles, one recovery restore and two repaired fixtures passed restart checks, each with a byte-identical complete export. Blocking the backup destination returned `backup_failed`. A deliberate SQLite abort returned `storage_error`. Both preserved the original destination. There were zero unexpected failures in the completed run.
 
 | Isolated artifact | SHA-256 |
 | --- | --- |
-| Verification installer, 3,144,528 bytes | `080FEC9D09A2CAA1FB777F02A679A19631CBDD1AA25040B61676CECEB697CF69` |
-| Installed executable | `EF60DB854BBF78F2AF1B2E074393EEDA7951E3F15B65D05B99F692F98982A9B5` |
-| Complete export | `0E1140EF2EEAE4CA4BF7981DF7E381EFF3E3AB0748A74D1B3DFC2405437141E6` |
-| Native verification report | `0DE5C03B430B3C1F1732B56E6AC2C68D7660A31E5F49CCA49DD9B31EA16A88E2` |
-| Restore stress report | `C76C379EE9FFC7CEADC409F81E361A804DD173B5E1FD0C3531D078491831F7A1` |
+| Verification installer, 3,143,840 bytes | `C430BAF13B658C6FA1BC633B2076D2690F5F2D3E57F5D42B301CE231BE403BAC` |
+| Installed executable | `745E8E78C6B5D27EE9579A971B6DA961D1BAFAB684E61073DE9F737FB83035A0` |
+| Complete export | `C031ED0A28C0CD716BFAD4079E7FA0E182D53F51B27067B2D12CB72EFA0A915B` |
+| Native verification report | `99E53545A750259CC017A0A83A00911587EF4B355944E73C96119E31FB8F2D79` |
+| Restore stress report | `7721E39DAB0F7512EDFFC8C87C6F51B32A5C15E3568A70CF2F7E2046401A3C2F` |
 
 ## Limits and decision
 
