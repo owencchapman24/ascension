@@ -767,8 +767,10 @@ describe("Work", () => {
     vi.mocked(api.createObjective).mockResolvedValue(withObjective);
     vi.mocked(api.saveWork).mockResolvedValue(withWork);
     const user = userEvent.setup({ delay: null }); await ready();
-    for (let index = 0; index < 7; index += 1) await user.tab();
-    expect(screen.getByRole("button", { name: "Create your first project" })).toHaveFocus();
+    for (const name of ["Work", "World", "Chronicle", "Weekly review", "Routines", "Inbox", "Quick capture", "Create your first project"]) {
+      await user.tab();
+      expect(screen.getByRole("button", { name })).toHaveFocus();
+    }
     await user.keyboard("{Enter}"); expect(screen.getByLabelText("Project name")).toHaveFocus();
     await user.keyboard(`${saved.projects[0].title}{Enter}`);
     await screen.findByText("Project saved on this device.");

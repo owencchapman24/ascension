@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Modal from "../Modal";
 import * as api from "../platform/client";
 import RoutineEditor from "./RoutineEditor";
-import { currentRoutine, displayDay, localDay, scheduleLabel, shiftDay, weekStart } from "./routines";
+import { currentRoutine, displayDay, scheduleLabel, shiftDay, weekStart } from "./routines";
+import { useToday } from "./useToday";
 import "./RoutineDialog.css";
 
 export interface RoutineProps {
@@ -16,31 +17,6 @@ export interface RoutineProps {
 
 const pageSize = 20;
 const rowId = (id: string) => "routine-row-" + id;
-
-function useToday() {
-  const [today, setToday] = useState(() => localDay());
-  const timer = useRef<number | undefined>(undefined);
-  const refresh = useCallback(function refreshDay() {
-    window.clearTimeout(timer.current);
-    const now = new Date();
-    const day = localDay(now);
-    setToday(day);
-    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-    timer.current = window.setTimeout(refreshDay, midnight.valueOf() - now.valueOf() + 50);
-    return day;
-  }, []);
-  useEffect(() => {
-    refresh();
-    document.addEventListener("visibilitychange", refresh);
-    window.addEventListener("focus", refresh);
-    return () => {
-      window.clearTimeout(timer.current);
-      document.removeEventListener("visibilitychange", refresh);
-      window.removeEventListener("focus", refresh);
-    };
-  }, [refresh]);
-  return { today, refreshDay: refresh };
-}
 
 function historyStatus(row: api.RoutineOccurrence) {
   if (row.status !== "open") return row.status === "done" ? "Done" : "Skipped";

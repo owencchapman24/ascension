@@ -12,6 +12,7 @@ import CaptureDialog, { RelatedCaptures } from "./work/CaptureDialog";
 import FlowDialog, { StepStatus } from "./work/FlowDialog";
 import ContextDialog from "./work/ContextDialog";
 import RoutineDialog from "./work/RoutineDialog";
+import WeeklyReviewDialog from "./work/WeeklyReviewDialog";
 import { savedWorkVersion } from "./work/flow";
 import { focusDraft, focused, usePanelDraft, useUnloadWarning } from "./work/drafts";
 import "./App.css";
@@ -84,6 +85,7 @@ function App() {
   const [inbox, setInbox] = useState<{ quick: boolean; launcher: HTMLElement } | null>(null);
   const [flow, setFlow] = useState<{ objective: Objective; launcher: HTMLElement } | null>(null);
   const [routineLauncher, setRoutineLauncher] = useState<HTMLElement | null>(null);
+  const [reviewLauncher, setReviewLauncher] = useState<HTMLElement | null>(null);
   const [contextLauncher, setContextLauncher] = useState<HTMLElement | null>(null);
   const [worldVisited, setWorldVisited] = useState(false);
   const worldButton = useRef<HTMLButtonElement>(null);
@@ -122,7 +124,7 @@ function App() {
   const lastCheckpoint = workspace?.daily.checkpoints.filter((item) => item.objective_id === selected?.id).slice(-1)[0];
   const lastConfirmed = [action?.updated_at, note?.updated_at, lastCheckpoint?.recorded_at].filter((value): value is string => !!value).sort().reverse()[0];
   const activeStudy = workspace?.study.manifests.find((item) => item.status === "active");
-  const canOpenTools = !!workspace && view === "work" && !inbox && !flow && !contextLauncher && !routineLauncher && !editor && !guard && !preview
+  const canOpenTools = !!workspace && view === "work" && !inbox && !flow && !contextLauncher && !routineLauncher && !reviewLauncher && !editor && !guard && !preview
     && !busy && !worldBusy && !worldModal && !identityModal && !dailyDirty && !progressDirty && !studyDirty;
 
   const workDraft = editor ? (editor.kind === "work" ? "Next action and note" : editor.kind === "project" ? "Project" : "Objective")
@@ -315,7 +317,7 @@ function App() {
 
   return (
     <>
-    <main className="work-shell" inert={!!inbox || !!flow || !!contextLauncher || !!routineLauncher || identityModal}>
+    <main className="work-shell" inert={!!inbox || !!flow || !!contextLauncher || !!routineLauncher || !!reviewLauncher || identityModal}>
       <header className="app-header">
         <div><p className="eyebrow">Your local workspace</p><h1>Ascension</h1></div>
         <span className="local-label">Stored on this device</span>
@@ -325,6 +327,8 @@ function App() {
         <button type="button" ref={worldButton} disabled={worldModal || !!guard || !!preview} className={view === "world" ? "" : "secondary"} aria-current={view === "world" ? "page" : undefined} onClick={openWorld}>World</button>
         <button type="button" disabled={worldModal || !!guard || !!preview} className={view === "chronicle" ? "" : "secondary"} aria-current={view === "chronicle" ? "page" : undefined} onClick={() => { setView("chronicle"); setWorldVisited(true); }}>Chronicle</button>
         {view === "work" && <div className="capture-controls">
+          <button type="button" className="secondary" aria-haspopup="dialog" disabled={!canOpenTools}
+            onClick={(event) => setReviewLauncher(event.currentTarget)}>Weekly review</button>
           <button type="button" className="secondary" aria-haspopup="dialog" disabled={!canOpenTools}
             onClick={(event) => { setRoutineLauncher(event.currentTarget); setNotice(""); }}>Routines</button>
           <button type="button" className="secondary" disabled={!canOpenTools} onClick={(event) => openInbox(false, event.currentTarget)}>Inbox</button>
@@ -585,6 +589,8 @@ function App() {
       )}
     </main>
     {flow && workspace && <FlowDialog {...flow} workspace={workspace} busy={busy} run={perform} onWorkspace={adopt} onClose={() => setFlow(null)} />}
+    {reviewLauncher && workspace && <WeeklyReviewDialog launcher={reviewLauncher} workspace={workspace}
+      onClose={() => setReviewLauncher(null)} />}
     {routineLauncher && workspace && <RoutineDialog launcher={routineLauncher} workspace={workspace} busy={busy}
       run={perform} onWorkspace={adopt} onClose={() => setRoutineLauncher(null)} />}
     {contextLauncher && workspace && <ContextDialog launcher={contextLauncher} workspace={workspace} busy={busy}
