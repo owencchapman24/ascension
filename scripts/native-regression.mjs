@@ -16,11 +16,13 @@ import { verifyStudy } from './native-study.mjs';
 import { verifyWorld } from './native-world.mjs';
 import { verifyDaily } from './native-daily.mjs';
 import { verifyRestoreStress } from './native-restore-stress.mjs';
+import { verifyPreviousBuild } from './native-upgrade.mjs';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const root = path.resolve(process.argv[2] ?? '');
 const restoreStressEnabled = process.argv.slice(3).includes('--restore-stress');
-assert.ok(process.argv.slice(3).every(value => value === '--restore-stress'), 'Unknown native verification option');
+const previousRun = process.argv.slice(3).find(value => value.startsWith('--previous-run='));
+assert.ok(process.argv.slice(3).every(value => value === '--restore-stress' || value === previousRun), 'Unknown native verification option');
 assert.ok(root.startsWith(path.join(repository, '.artifacts') + path.sep), 'A repository-local isolated run is required.');
 const config = JSON.parse((await readFile(path.join(root, 'tauri.conf.json'), 'utf8')).replace(/^\uFEFF/, ''));
 assert.equal(config.app.appDirectoriesOverride, path.join(root, 'profile'));
@@ -285,6 +287,10 @@ try {
   const legacy = JSON.parse(await readFile(path.join(repository, 'contracts', 'fixtures', 'sample-v1.json'), 'utf8'));
   const profile = path.join(root, 'profile');
   await assert.rejects(stat(profile), {code:'ENOENT'});
+  if (previousRun) {
+    await verifyPreviousBuild(previousRun.slice('--previous-run='.length),
+      { root, profile, launch, closeApplication, exportFile, checks, until });
+  }
   await mkdir(profile);
   const legacyDatabase = new DatabaseSync(path.join(profile, 'ascension.sqlite3'));
   try {
