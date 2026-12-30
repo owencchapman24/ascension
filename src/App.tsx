@@ -180,16 +180,25 @@ function App() {
     let cancelled = false;
     let timer: number | undefined;
     const boundaries = workspace.study.opportunities.flatMap((item) => [Date.parse(item.cue_at) - 60_000, Date.parse(item.cue_at), Date.parse(item.cue_at) + item.window_seconds * 1000]);
-    const next = boundaries.filter((time) => time > Date.now()).sort((a, b) => a - b)[0];
+    boundaries.sort((a, b) => a - b);
+    function schedule() {
+      const now = Date.now();
+      const next = boundaries.find(time => time > now);
+      timer = next === undefined ? undefined : window.setTimeout(refresh, Math.min(next - now + 100, 2_147_483_647));
+    }
     const refresh = () => {
-      if (document.visibilityState === "hidden") return;
+      window.clearTimeout(timer);
+      if (cancelled || document.visibilityState === "hidden") return;
       if (lock.current) { timer = window.setTimeout(refresh, 250); return; }
+      // Keep the next cue scheduled even if this read fails or another
+      // operation supersedes it without replacing the current workspace.
+      schedule();
       const sequence = ++reads.current;
       const current = () => !cancelled && reads.current === sequence && !lock.current;
       void api.loadWorkspace().then(value => { if (current()) adopt(value); })
         .catch((cause: unknown) => { if (current()) setError(api.normalizeError(cause)); });
     };
-    timer = next ? window.setTimeout(refresh, Math.min(next - Date.now() + 100, 2_147_483_647)) : undefined;
+    schedule();
     const visible = () => { if (document.visibilityState === "visible") refresh(); };
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("focus", refresh);

@@ -7,7 +7,7 @@ import type { ImportPreview, Workspace } from "../platform/client";
 import { emptyProgress, progressWorkspace } from "../progress/__tests__/fixtures";
 import { emptyStudy } from "../study/emptyStudy";
 import { epoch as studyEpoch, manifest as studyManifest, opportunity as studyOpportunity } from "../study/__tests__/fixtures";
-import { fundedWorld, queuedWorld, validPreview, world } from "../world/__tests__/fixtures";
+import { commandResult, fundedWorld, queuedWorld, validPreview, world } from "../world/__tests__/fixtures";
 
 vi.mock("../platform/client", async (importOriginal) => {
   const original = await importOriginal<typeof api>();
@@ -291,6 +291,72 @@ describe("Work", () => {
       await u.keyboard("{Enter}");
       expect(api.updateProject).not.toHaveBeenCalled();
       expect(api.updateObjective).not.toHaveBeenCalled();
+    });
+
+    it("keeps the study gate when an earlier World command replies after a workspace refresh", async () => {
+      vi.mocked(api.loadWorkspace).mockResolvedValue(withCue);
+      vi.mocked(api.loadWorld).mockResolvedValue({ ...world, chapter: null });
+      let finish!: (value: Awaited<ReturnType<typeof api.worldCommand>>) => void;
+      vi.mocked(api.worldCommand).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+      const u = user(); await ready();
+      await u.click(button("World"));
+      await u.click(await screen.findByRole("button", { name: "Enter River Reach" }));
+      expect(api.worldCommand).toHaveBeenCalledOnce();
+      vi.mocked(api.loadWorkspace).mockResolvedValue({ ...withCue, generation: "active",
+        study: { ...withCue.study, manifests: [studyManifest] } });
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(screen.getByText(/Strategic World is withheld/)).toBeVisible();
+      await act(async () => finish({ workspace: withCue, result: commandResult }));
+      expect(screen.getByText(/Strategic World is withheld/)).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Enter River Reach" })).toBeNull();
+    });
+
+    it("allows an opportunity draft across a clock-only expiry but blocks a changed opportunity", async () => {
+      const opportunity = { ...withCue.study.opportunities[0], outcome_state: "pending" as const };
+      vi.mocked(api.loadWorkspace).mockResolvedValue({ ...withCue, study: { ...withCue.study, opportunities: [opportunity] } });
+      const u = user(); await ready();
+      await u.click(screen.getByText(/Work opportunities/));
+      await u.click(button("Plan an opportunity"));
+      const field = screen.getByLabelText("What observable first action will count as a meaningful start?");
+      await u.clear(field);
+      await u.type(field, "Draft for a later window");
+      const expired = { ...opportunity, outcome_state: "missing" as const };
+      vi.mocked(api.loadWorkspace).mockResolvedValue({ ...withCue, generation: "later",
+        study: { ...withCue.study, opportunities: [expired] } });
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(button("Confirm opportunity")).toBeEnabled();
+      expect(screen.queryByText(/This draft uses earlier records/)).toBeNull();
+      vi.mocked(api.loadWorkspace).mockResolvedValue({ ...withCue, generation: "changed",
+        study: { ...withCue.study, opportunities: [{ ...expired, meaningful_start: "Updated first action" }] } });
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(button("Confirm opportunity")).toBeDisabled();
+      expect(field).toHaveValue("Draft for a later window");
+    });
+
+    it("refreshes at cue time when an export superseded the previous scheduled read", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      try {
+        const upcoming = { ...withCue, study: { ...withCue.study, opportunities: [
+          { ...withCue.study.opportunities[0], cue_at: new Date(Date.now() + 61_000).toISOString() },
+        ] } };
+        vi.mocked(api.loadWorkspace).mockImplementation(async () => structuredClone(upcoming));
+        vi.mocked(api.exportWorkspace).mockResolvedValue(null);
+        await act(async () => { render(<App />); });
+        let finish!: (value: Workspace) => void;
+        vi.mocked(api.loadWorkspace).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(1_200); });
+        expect(api.loadWorkspace).toHaveBeenCalledTimes(2);
+        await act(async () => { button("Export records").click(); });
+        expect(api.exportWorkspace).toHaveBeenCalledOnce();
+        await act(async () => finish({ ...upcoming, selected_objective_id: secondId }));
+        expect(screen.getByLabelText("Parent objective")).toHaveValue(objectiveId);
+        await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+        expect(api.loadWorkspace).toHaveBeenCalledTimes(3);
+        expect(screen.getByText("Your planned work opportunity")).toBeVisible();
+      } finally {
+        cleanup();
+        vi.useRealTimers();
+      }
     });
 
     it("does not let an older background response hide a newer update", async () => {

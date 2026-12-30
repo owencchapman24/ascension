@@ -15,7 +15,10 @@ function inputs(value: Workspace, panel: "progress" | "study") {
       acceptances.filter(row => row.parent_id === objective?.id)];
   }
   const { epochs, manifests, opportunities, outcomes } = value.study;
-  return [objective, objective && savedActionVersion(value, objective.id), epochs, manifests, opportunities, outcomes, value.progress.acceptances];
+  // The backend derives pending/missing from the current time. Recorded
+  // observations and corrections are compared separately in outcomes.
+  const plans = opportunities.map(({ outcome_state: _status, ...plan }) => plan);
+  return [objective, objective && savedActionVersion(value, objective.id), epochs, manifests, plans, outcomes, value.progress.acceptances];
 }
 
 // Keep the original editor mounted while the rest of Work reflects live records.
