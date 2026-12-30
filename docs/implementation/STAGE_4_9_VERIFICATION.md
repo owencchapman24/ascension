@@ -58,6 +58,14 @@ A blocked backup directory produced `backup_failed`. A forced SQLite abort produ
 | Installed verification report | `76455D23E10C53AAD8DD197B61DCF1CFCB950F4F32DDDEA57F295FEF5421C28E` |
 | Restore stress report | `A8D7ADB7752CAC6183705FB0D46B112A8DB2A2198716CC916D03B2F67B63F567` |
 
+## Pre-PR review
+
+Review found that an earlier failed World operation could be retried after the user opened a new layout, changed a placement or cancelled a confirmation. A delayed reply could also replace a newer workspace that withheld World during a study. Retries now require the current preview and confirmation where applicable. Valid retries keep the original command ID. Construction and ending confirmations use the shared dialog so focus stays inside while saving.
+
+The study draft comparison now ignores the passage of time from pending to missing while still checking saved plans and observations. Opportunity refreshes schedule the next time boundary independently of the current read. A superseded read during an export no longer stops the following cue.
+
+On application source `a3f6f1e`, both TypeScript projects, the production build and all 280 frontend tests passed, including ten new regressions. The locked offline Rust suite passed 245 tests with four optional benchmarks ignored. The first sandboxed attempt could not create two disposable Windows junctions. Both tests passed in the full rerun with junction access. The hashes in the preceding section identify the original installed build.
+
 ## Limits
 
 These checks cover one Windows environment with synthetic data. Offline controls apply to WebView2. This run cannot rule out intermittent file dialog delays or demonstrate physical power-loss resilience, screen-reader compatibility or human productivity effects. It involved no real study, normal installation upgrade, hosted CI or publication.
